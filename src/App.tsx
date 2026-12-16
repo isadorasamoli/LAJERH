@@ -4,7 +4,7 @@ import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, orderBy, wh
 import { db } from './lib/firebase';
 import { sendWelcomeEmail } from './lib/workspace';
 import { initAuth, googleSignIn, logout, getAccessToken } from './lib/auth';
-import { Terminal, LayoutDashboard, LogOut, Calendar as CalendarIcon, Moon, Sun, Settings, History, Gamepad2, HelpCircle, FileText, Home, UserRound, Trophy, BookOpen, Activity, Lightbulb } from 'lucide-react';
+import { Terminal, LayoutDashboard, LogOut, Calendar as CalendarIcon, Moon, Sun, Settings, History, Gamepad2, HelpCircle, FileText, Home, UserRound, Trophy, BookOpen, Activity, Lightbulb, ClipboardList } from 'lucide-react';
 import Form from './components/Form';
 import Dashboard from './components/Dashboard';
 import CalendarTab from './components/CalendarTab';
@@ -23,13 +23,14 @@ import ResourceLibrary from './components/ResourceLibrary';
 import PublicShowcase from './components/PublicShowcase';
 import PlaytestFeedbackForm from './components/PlaytestFeedbackForm';
 import AttendanceCheckin from './components/AttendanceCheckin';
+import SurveyPage from './components/SurveyPage';
 import { loadMyProfile } from './lib/portal';
 import { toast } from 'react-hot-toast';
 
-export type TabType = 'home' | 'form' | 'projects' | 'informal' | 'calendar' | 'jams' | 'resources' | 'portfolio' | 'doubts'
+export type TabType = 'home' | 'form' | 'pesquisa' | 'projects' | 'informal' | 'calendar' | 'jams' | 'resources' | 'portfolio' | 'doubts'
   | 'health' | 'dashboard' | 'extension' | 'logs' | 'settings';
 export const ADMIN_TABS: TabType[] = ['health', 'dashboard', 'extension', 'logs', 'settings'];
-const VALID_TABS: TabType[] = ['home', 'form', 'projects', 'informal', 'calendar', 'jams', 'resources', 'portfolio', 'doubts', 'health', 'dashboard', 'extension', 'logs', 'settings'];
+const VALID_TABS: TabType[] = ['home', 'form', 'pesquisa','projects', 'informal', 'calendar', 'jams', 'resources', 'portfolio', 'doubts', 'health', 'dashboard', 'extension', 'logs', 'settings'];
 
 type NavItem = { id: TabType; label: string; short?: string; icon: typeof Home };
 const NAV_GROUPS: Array<{ title: string; adminOnly?: boolean; items: NavItem[] }> = [
@@ -38,6 +39,7 @@ const NAV_GROUPS: Array<{ title: string; adminOnly?: boolean; items: NavItem[] }
     items: [
       { id: 'home', label: 'Meu painel', icon: Home },
       { id: 'form', label: 'Formulário RH', short: 'Formulário', icon: Terminal },
+      { id: 'pesquisa', label: 'Pesquisa 2027', icon: ClipboardList },
       { id: 'projects', label: 'Projetos & Oportunidades', icon: Gamepad2 },
       { id: 'informal', label: 'Projetos Informais', icon: Lightbulb },
       { id: 'calendar', label: 'Calendário', icon: CalendarIcon },
@@ -157,11 +159,6 @@ export default function App() {
         const myProfile = await loadMyProfile(currentUser);
         const role = myProfile?.leagueRole || (isSuperAdminEmail ? 'RH' : '');
         setUserLeagueRole(role);
-        const isRH = role.toLowerCase().includes('rh') || role.toLowerCase().includes('recursos humanos') || role.toLowerCase().includes('diretório') || role.toLowerCase().includes('diretoria') || isSuperAdminEmail;
-        if (isRH) {
-          adminStatus = true;
-          setIsAdmin(true);
-        }
 
         const userRef = doc(db, 'users', currentUser.uid);
         const userSnap = await getDoc(userRef);
@@ -171,8 +168,6 @@ export default function App() {
         }
         await setDoc(userRef, {
           ...currentData,
-          isRH,
-          isDiretorio: isRH,
           leagueRole: role,
           theme: currentData.theme || 'dark'
         }, { merge: true });
@@ -295,7 +290,7 @@ export default function App() {
         setNeedsAuth(false);
         const userEmail = result.user.email?.toLowerCase().trim() || '';
         let adminStatus = false;
-        const isSuperAdminEmail = userEmail === 'isadora.mlima@ufpe.br' || userEmail === 'isadora.mlima@ufpe' || userEmail.startsWith('isadora.mlima@ufpe');
+        const isSuperAdminEmail = userEmail === 'isadora.mlima@ufpe.br' || userEmail === 'isadora.mlima@ufpe' || userEmail.startsWith('isadora.mlima@ufpe') || userEmail === 'isadorasdml@gmail.com';
         if (isSuperAdminEmail) {
           adminStatus = true;
         } else {
@@ -308,13 +303,8 @@ export default function App() {
         const myProfile = await loadMyProfile(result.user);
         const role = myProfile?.leagueRole || '';
         setUserLeagueRole(role);
-        const isRH = role.toLowerCase().includes('rh') || role.toLowerCase().includes('recursos humanos') || role.toLowerCase().includes('diretório') || role.toLowerCase().includes('diretoria') || isSuperAdminEmail;
-        if (isRH) {
-          adminStatus = true;
-          setIsAdmin(true);
-        }
         const userRef = doc(db, 'users', result.user.uid);
-        await setDoc(userRef, { isRH, isDiretorio: isRH, leagueRole: role }, { merge: true });
+        await setDoc(userRef, { leagueRole: role }, { merge: true });
       }
     } catch (err: any) {
       console.error('Login failed:', err);
@@ -474,10 +464,11 @@ export default function App() {
           {activeTab === 'resources' && user && <ResourceLibrary user={user} isAdmin={isAdmin} />}
           {activeTab === 'health' && isAdmin && <ProjectHealth />}
           {activeTab === 'form' && <Form user={user} token={token || ''} />}
+          {activeTab === 'pesquisa' && user && <SurveyPage user={user} isAdmin={isAdmin} />}
           {activeTab === 'projects' && (() => {
             const currentEmail = user?.email?.toLowerCase().trim() || '';
             const isSuper = currentEmail === 'isadora.mlima@ufpe.br' || currentEmail === 'isadora.mlima@ufpe' || currentEmail.startsWith('isadora.mlima@ufpe') || currentEmail === 'isadorasdml@gmail.com';
-            const isRHUser = isSuper || userLeagueRole.toLowerCase().includes('rh') || userLeagueRole.toLowerCase().includes('recursos humanos') || userLeagueRole.toLowerCase().includes('diretório') || userLeagueRole.toLowerCase().includes('diretoria');
+            const isRHUser = isSuper || isAdmin;
             return (
               <ProjectsHub 
                 isAdmin={isAdmin} 
@@ -495,7 +486,7 @@ export default function App() {
           {activeTab === 'doubts' && (() => {
             const currentEmail = user?.email?.toLowerCase().trim() || '';
             const isSuper = currentEmail === 'isadora.mlima@ufpe.br' || currentEmail === 'isadora.mlima@ufpe' || currentEmail.startsWith('isadora.mlima@ufpe') || currentEmail === 'isadorasdml@gmail.com';
-            const isRHUser = isSuper || userLeagueRole.toLowerCase().includes('rh') || userLeagueRole.toLowerCase().includes('recursos humanos') || userLeagueRole.toLowerCase().includes('diretório') || userLeagueRole.toLowerCase().includes('diretoria');
+            const isRHUser = isSuper || isAdmin;
             return (
               <DirectorioDoubts
                 isAdmin={isAdmin}
@@ -513,7 +504,7 @@ export default function App() {
           {activeTab === 'dashboard' && (() => {
             const currentEmail = user?.email?.toLowerCase().trim() || '';
             const isSuper = currentEmail === 'isadora.mlima@ufpe.br' || currentEmail === 'isadora.mlima@ufpe' || currentEmail.startsWith('isadora.mlima@ufpe') || currentEmail === 'isadorasdml@gmail.com';
-            const isRHUser = isSuper || userLeagueRole.toLowerCase().includes('rh') || userLeagueRole.toLowerCase().includes('recursos humanos') || userLeagueRole.toLowerCase().includes('diretório') || userLeagueRole.toLowerCase().includes('diretoria');
+            const isRHUser = isSuper || isAdmin;
             return isAdmin ? (
               <Dashboard 
                 isAdmin={isAdmin} 

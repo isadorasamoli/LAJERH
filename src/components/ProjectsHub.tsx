@@ -83,64 +83,8 @@ export default function ProjectsHub({
     activeEmail.startsWith('isadora.mlima@ufpe') ||
     activeEmail === 'isadorasdml@gmail.com'
   );
-  const [isRHMember, setIsRHMember] = useState(Boolean(propIsRH || isSuperAdminEmail));
-
-  useEffect(() => {
-    const checkRH = async () => {
-      if (isSuperAdminEmail || propIsRH) {
-        setIsRHMember(true);
-        return;
-      }
-      if (currentUserRole && (currentUserRole.toLowerCase().includes('rh') || currentUserRole.toLowerCase().includes('recursos humanos'))) {
-        setIsRHMember(true);
-        return;
-      }
-      try {
-        const user = auth.currentUser;
-        if (user) {
-          // Só o cadastro da própria pessoa: cadastros feitos pela diretoria ficam com o userId
-          // de quem cadastrou, então o e-mail precisa bater (ou estar vazio).
-          const q1 = query(collection(db, 'responses'), where('userId', '==', user.uid));
-          const snap1 = await getDocs(q1);
-          const own = snap1.docs.find(d => {
-            const responseEmail = String(d.data().email || '').toLowerCase().trim();
-            return !responseEmail || responseEmail === activeEmail;
-          });
-          if (own) {
-            const r = (own.data().leagueRole || '').toLowerCase();
-            if (r.includes('rh') || r.includes('recursos humanos')) {
-              setIsRHMember(true);
-              return;
-            }
-          }
-        }
-        if (activeEmail) {
-          const q2 = query(collection(db, 'responses'), where('email', '==', activeEmail));
-          const snap2 = await getDocs(q2);
-          if (!snap2.empty) {
-            const r = (snap2.docs[0].data().leagueRole || '').toLowerCase();
-            if (r.includes('rh') || r.includes('recursos humanos')) {
-              setIsRHMember(true);
-              return;
-            }
-          }
-          // Também verifica a coleção de administradores para membros do RH ou a criadora do site
-          const adminQ = query(collection(db, 'admins'), where('email', '==', activeEmail));
-          const adminSnap = await getDocs(adminQ);
-          if (!adminSnap.empty) {
-            setIsRHMember(true);
-            return;
-          }
-        }
-      } catch (e) {
-        console.error('Error checking RH membership:', e);
-      }
-    };
-    checkRH();
-  }, [activeEmail, currentUserRole, isSuperAdminEmail, propIsRH]);
-
-  // Membros do RH, a criadora do site e administradores podem gerenciar e editar jogos e adicionar membros via filtro
-  const canEditGames = isAdmin || isSuperAdminEmail || isRHMember || Boolean(currentUserRole && (currentUserRole.toLowerCase().includes('rh') || currentUserRole.toLowerCase().includes('recursos humanos')));
+  // O cargo do formulário não libera nada: o próprio membro o preenche.
+  const canEditGames = isAdmin || isSuperAdminEmail || Boolean(propIsRH);
 
   const [activeSubTab, setActiveSubTab] = useState<'projetos' | 'vagas' | 'mural' | 'proposta'>('projetos');
   const [loading, setLoading] = useState(true);

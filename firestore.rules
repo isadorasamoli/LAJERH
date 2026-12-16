@@ -10,24 +10,13 @@ service cloud.firestore {
       return request.auth != null;
     }
     
+    // Administrador é só a criadora do site ou quem está na coleção admins, que só administradores alteram.
+    // Nunca use users/{uid} nem o leagueRole do formulário aqui: o próprio membro edita esses dados.
     function isAdmin() {
-      return isSignedIn() && (
-        (request.auth.token.email != null && (
-          request.auth.token.email.lower() == 'isadora.mlima@ufpe.br' || 
-          request.auth.token.email.lower() == 'isadora.mlima@ufpe' ||
-          request.auth.token.email.lower().matches('^isadora\\.mlima@ufpe.*') ||
-          request.auth.token.email.lower() == 'isadorasdml@gmail.com'
-        )) || 
-        (request.auth.token.email != null && (
-          exists(/databases/$(database)/documents/admins/$(request.auth.token.email)) || 
-          exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()))
-        )) ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isRH == true ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isDiretorio == true ||
-          (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.leagueRole != null &&
-           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.leagueRole.matches('.*(RH|Recursos Humanos|Diretoria|Diretório).*'))
-        ))
+      return isSignedIn() && request.auth.token.email != null && (
+        request.auth.token.email.lower() in ['isadora.mlima@ufpe.br', 'isadorasdml@gmail.com'] ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.token.email)) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()))
       );
     }
 
@@ -393,6 +382,36 @@ service cloud.firestore {
         && incoming().eventTitle is string && incoming().eventTitle.size() <= 255
         && incoming().eventDate is string && incoming().eventDate.size() <= 50
         && incoming().createdAt is number;
+      allow delete: if isAdmin();
+    }
+
+    // Pesquisa LAJE 2027 (#pesquisa): uma resposta por pessoa, que ela mesma pode editar; só a diretoria lê todas.
+    function isShortText(value, max) {
+      return value is string && value.size() <= max;
+    }
+    match /surveyResponses/{responseId} {
+      allow get: if isAdmin() || (isSignedIn() && responseId == '2027_' + request.auth.uid);
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn()
+        && responseId == '2027_' + request.auth.uid
+        && incoming().keys().hasOnly(['surveyId', 'uid', 'email', 'name', 'expectations', 'currentTopics', 'learnTopics', 'helpAreas', 'helpAreaOther', 'researchInterest', 'attendedEvent', 'eventDetails', 'hours2027', 'suggestions', 'createdAt', 'updatedAt'])
+        && incoming().surveyId == '2027'
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && isShortText(incoming().name, 255)
+        && isShortText(incoming().expectations, 3000)
+        && isShortText(incoming().currentTopics, 3000)
+        && isShortText(incoming().learnTopics, 3000)
+        && incoming().helpAreas is list && incoming().helpAreas.size() >= 1 && incoming().helpAreas.size() <= 8
+        && incoming().helpAreas.hasOnly(['Programação', 'Arte', 'Game Design', 'Som', 'Produção', 'Marketing', 'RH', 'Outra'])
+        && isShortText(incoming().helpAreaOther, 200)
+        && incoming().researchInterest in ['Sim', 'Talvez', 'Não']
+        && incoming().attendedEvent in ['Sim', 'Não']
+        && isShortText(incoming().eventDetails, 3000)
+        && isShortText(incoming().hours2027, 100)
+        && isShortText(incoming().suggestions, 3000)
+        && incoming().createdAt is number
+        && incoming().updatedAt is number;
       allow delete: if isAdmin();
     }
 

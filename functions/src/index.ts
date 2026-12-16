@@ -56,32 +56,17 @@ function getDocumentId(url: string | undefined): string | null {
   }
 }
 
-async function isPortalAdmin(uid: string, email?: string | null): Promise<boolean> {
+/** Mesma regra do isAdmin() em firestore.rules. O cargo do formulário não conta: o próprio membro o preenche. */
+async function isPortalAdmin(email?: string | null): Promise<boolean> {
   const normalizedEmail = email?.trim().toLowerCase();
-  if (
-    normalizedEmail === 'isadora.mlima@ufpe.br' ||
-    normalizedEmail === 'isadorasdml@gmail.com' ||
-    normalizedEmail?.startsWith('isadora.mlima@ufpe')
-  ) {
-    return true;
-  }
+  if (!email || !normalizedEmail) return false;
+  if (['isadora.mlima@ufpe.br', 'isadorasdml@gmail.com'].includes(normalizedEmail)) return true;
 
-  const [admin, lowerAdmin, profile, response] = await Promise.all([
-    normalizedEmail ? db.doc(`admins/${normalizedEmail}`).get() : Promise.resolve(null),
-    email && email !== normalizedEmail ? db.doc(`admins/${email}`).get() : Promise.resolve(null),
-    db.doc(`users/${uid}`).get(),
-    db.collection('responses').where('userId', '==', uid).limit(1).get()
+  const [normalized, original] = await Promise.all([
+    db.doc(`admins/${normalizedEmail}`).get(),
+    db.doc(`admins/${email}`).get()
   ]);
-  if (admin?.exists || lowerAdmin?.exists) return true;
-
-  const profileData = profile.data() || {};
-  const role = String(profileData.leagueRole || response.docs[0]?.data().leagueRole || '').toLowerCase();
-  return profileData.isRH === true ||
-    profileData.isDiretorio === true ||
-    role.includes('rh') ||
-    role.includes('recursos humanos') ||
-    role.includes('diretoria') ||
-    role.includes('diretório');
+  return normalized.exists || original.exists;
 }
 
 async function getProjectForManager(
@@ -96,7 +81,7 @@ async function getProjectForManager(
   }
 
   const project = projectSnapshot.data() as Project;
-  const isManager = await isPortalAdmin(uid, email) ||
+  const isManager = await isPortalAdmin(email) ||
     project.leaderUid === uid ||
     project.responsibleDirectorUid === uid ||
     (Array.isArray(project.teamMemberUids) && project.teamMemberUids.includes(uid));

@@ -389,25 +389,35 @@ service cloud.firestore {
     function isShortText(value, max) {
       return value is string && value.size() <= max;
     }
+    function isChoice(data, key) {
+      return data.choices.get(key, []) is list && data.choices.get(key, []).size() <= 30
+        && isShortText(data.others.get(key, ''), 3000);
+    }
     match /surveyResponses/{responseId} {
       allow get: if isAdmin() || (isSignedIn() && responseId == '2027_' + request.auth.uid);
       allow list: if isAdmin();
+      // As opções de cada pergunta ficam só no site, então mudar uma opção não exige publicar as regras de novo.
       allow create, update: if isSignedIn()
         && responseId == '2027_' + request.auth.uid
-        && incoming().keys().hasOnly(['surveyId', 'uid', 'email', 'name', 'expectations', 'currentTopics', 'learnTopics', 'helpAreas', 'helpAreaOther', 'researchInterest', 'attendedEvent', 'eventDetails', 'hours2027', 'suggestions', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['surveyId', 'uid', 'email', 'name', 'choices', 'others', 'researchInterest', 'attendedEvent', 'hours2027', 'suggestions', 'createdAt', 'updatedAt'])
         && incoming().surveyId == '2027'
         && incoming().uid == request.auth.uid
         && incoming().email == request.auth.token.email
         && isShortText(incoming().name, 255)
-        && isShortText(incoming().expectations, 3000)
-        && isShortText(incoming().currentTopics, 3000)
-        && isShortText(incoming().learnTopics, 3000)
-        && incoming().helpAreas is list && incoming().helpAreas.size() >= 1 && incoming().helpAreas.size() <= 8
-        && incoming().helpAreas.hasOnly(['Programação', 'Arte', 'Game Design', 'Som', 'Produção', 'Marketing', 'RH', 'Outra'])
-        && isShortText(incoming().helpAreaOther, 200)
+        && incoming().choices is map
+        && incoming().choices.keys().hasOnly(['expectations', 'currentTopics', 'learnTopics', 'helpAreas', 'researchReason', 'events', 'noEventReason', 'activities'])
+        && incoming().others is map
+        && incoming().others.keys().hasOnly(['expectations', 'currentTopics', 'learnTopics', 'helpAreas', 'researchReason', 'events', 'noEventReason', 'activities'])
+        && isChoice(incoming(), 'expectations')
+        && isChoice(incoming(), 'currentTopics')
+        && isChoice(incoming(), 'learnTopics')
+        && isChoice(incoming(), 'helpAreas')
+        && isChoice(incoming(), 'researchReason')
+        && isChoice(incoming(), 'events')
+        && isChoice(incoming(), 'noEventReason')
+        && isChoice(incoming(), 'activities')
         && incoming().researchInterest in ['Sim', 'Talvez', 'Não']
         && incoming().attendedEvent in ['Sim', 'Não']
-        && isShortText(incoming().eventDetails, 3000)
         && isShortText(incoming().hours2027, 100)
         && isShortText(incoming().suggestions, 3000)
         && incoming().createdAt is number

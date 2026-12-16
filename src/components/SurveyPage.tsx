@@ -4,15 +4,16 @@ import { CheckCircle2, ClipboardList, Copy, Download, Mail } from 'lucide-react'
 import { toast } from 'react-hot-toast';
 import { fmtDate, loadMyProfile, sameEmail } from '../lib/portal';
 import {
-  EMAIL_BATCH, EMPTY_ANSWERS, EVENT_OPTIONS, HELP_AREAS, HOURS_OPTIONS, RESEARCH_OPTIONS, SurveyAnswers, SurveyResponse,
-  helpAreasText, loadActiveMemberEmails, loadMySurvey, loadSurveyResponses, saveMySurvey, surveyCsv, surveyEmail, surveyGmailLink, surveyUrl,
+  CHOICES, ChoiceKey, EMAIL_BATCH, EMPTY_ANSWERS, EVENT_OPTIONS, HOURS_OPTIONS, OTHER, RESEARCH_OPTIONS, SurveyAnswers, SurveyResponse,
+  choiceText, isChoiceVisible, loadActiveMemberEmails, loadEventOptions, loadMySurvey, loadSurveyResponses, saveMySurvey, surveyCsv, surveyEmail,
+  surveyGmailLink, surveyUrl, toggleChoice,
 } from '../lib/survey';
 import { Empty, Field, Loading, PageHeader, SectionTitle, Stat, btn, chip, chipColor, input, panel } from './PortalUI';
 
 export default function SurveyPage({ user, isAdmin }: { user: User; isAdmin: boolean }) {
   const [view, setView] = useState<'form' | 'results'>('form');
   return (
-    <div className="w-full max-w-4xl mx-auto pb-16 text-left">
+    <div className="w-full max-w-6xl mx-auto pb-16 text-left">
       <PageHeader
         icon={<ClipboardList size={26} />}
         title="Pesquisa LAJE 2027"
@@ -29,9 +30,12 @@ export default function SurveyPage({ user, isAdmin }: { user: User; isAdmin: boo
   );
 }
 
-function Question({ number, title, hint, children }: { number: number; title: string; hint?: string; children: ReactNode }) {
+/** Opções alinhadas: duas colunas no celular e quantas couberem em telas maiores. */
+const optionGrid = 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-4 gap-y-2.5';
+
+function Question({ number, title, hint, wide, children }: { number: number; title: string; hint?: string; wide?: boolean; children: ReactNode }) {
   return (
-    <fieldset className={`${panel} p-5 min-w-0`}>
+    <fieldset className={`${panel} p-5 min-w-0 ${wide ? 'lg:col-span-2' : ''}`}>
       <legend className="sr-only">{title}</legend>
       <div aria-hidden="true" className="text-sm font-bold text-white"><span className="text-emerald-400 mr-2">{number}.</span>{title}</div>
       {hint && <p className="text-xs text-gray-400 mt-1">{hint}</p>}
@@ -42,17 +46,22 @@ function Question({ number, title, hint, children }: { number: number; title: st
 
 function Options({ name, options, value, onChange }: { name: string; options: string[]; value: string; onChange: (v: string) => void }) {
   return (
-    <div className="flex flex-wrap gap-x-5 gap-y-2.5">
+    <div className={optionGrid}>
       {options.map(o => (
-        <label key={o} className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
-          <input type="radio" required name={name} checked={value === o} onChange={() => onChange(o)} className="accent-emerald-500" />
-          {o}
+        <label key={o} className="flex items-start gap-2 text-sm text-gray-200 cursor-pointer min-w-0">
+          <input type="radio" required name={name} checked={value === o} onChange={() => onChange(o)} className="accent-emerald-500 mt-1 shrink-0" />
+          <span className="min-w-0 break-words">{o}</span>
         </label>
       ))}
     </div>
   );
 }
 
+/** Nome de cada pergunta de marcar nas mensagens de erro. */
+const REQUIRED_CHOICES: Array<[ChoiceKey, string]> = [
+  ['expectations', 'pergunta 1'], ['currentTopics', 'pergunta 2'], ['learnTopics', 'pergunta 3'], ['helpAreas', 'pergunta 4'],
+  ['researchReason', 'pergunta 5'], ['events', 'pergunta 6'], ['noEventReason', 'pergunta 6'],
+];
 function SurveyForm({ user }: { user: User }) {
   const [answers, setAnswers] = useState<SurveyAnswers>(EMPTY_ANSWERS);
   const [saved, setSaved] = useState<SurveyResponse | null>(null);
@@ -61,8 +70,10 @@ function SurveyForm({ user }: { user: User }) {
   const [name, setName] = useState(user.displayName || user.email?.split('@')[0] || 'Membro');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [eventOptions, setEventOptions] = useState<string[]>(CHOICES.events);
 
   useEffect(() => {
+    loadEventOptions().then(setEventOptions).catch(() => undefined);
     loadMyProfile(user).then(p => p?.name && setName(p.name)).catch(() => undefined);
     loadMySurvey(user).then(r => {
       if (r) {
@@ -78,16 +89,11 @@ function SurveyForm({ user }: { user: User }) {
   }, [user]);
 
   const set = (patch: Partial<SurveyAnswers>) => setAnswers(prev => ({ ...prev, ...patch }));
-  const toggleArea = (area: string) => set({
-    helpAreas: answers.helpAreas.includes(area) ? answers.helpAreas.filter(a => a !== area) : [...answers.helpAreas, area],
-  });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const required = [answers.expectations, answers.currentTopics, answers.learnTopics];
-    if (answers.attendedEvent === 'Não') required.push(answers.eventDetails);
-    if (required.some(v => !v.trim())) { setError('Preencha todas as perguntas obrigatórias.'); return; }
-    if (!answers.helpAreas.length) { setError('Marque pelo menos uma área em que você pode ajudar.'); return; }
+    const missing = REQUIRED_CHOICES.find(([key]) => isChoiceVisible(key, answers) && !answers.choices[key].length);
+    if (missing) { setError(`Marque pelo menos uma opção na ${missing[1]}.`); return; }
     try {
       setSaving(true);
       setError('');
@@ -121,62 +127,61 @@ function SurveyForm({ user }: { user: User }) {
     );
   }
 
-  const text = (key: 'expectations' | 'currentTopics' | 'learnTopics' | 'eventDetails' | 'suggestions', label: string, required: boolean, placeholder?: string) => (
-    <textarea aria-label={label} className={`${input} h-24 resize-y`} maxLength={3000} required={required} placeholder={placeholder} value={answers[key]} onChange={e => set({ [key]: e.target.value })} />
-  );
-
-  return (
-    <form onSubmit={e => void submit(e)} className="space-y-5">
-      <p className="text-sm text-gray-400">
-        Suas respostas ficam identificadas com seu nome e e-mail, e só você e a diretoria podem vê-las. Só as sugestões são opcionais.
-      </p>
-      <Question number={1} title="O que você espera da LAJE em 2027?">
-        {text('expectations', 'O que você espera da LAJE em 2027?', true)}
-      </Question>
-      <Question number={2} title="Quais tópicos do seu interesse você já estuda?">
-        {text('currentTopics', 'Quais tópicos do seu interesse você já estuda?', true, 'Ex.: pixel art, Godot, narrativa...')}
-      </Question>
-      <Question number={3} title="Quais tópicos do seu interesse você quer aprender?">
-        {text('learnTopics', 'Quais tópicos do seu interesse você quer aprender?', true, 'Ex.: level design, trilha sonora, Unity...')}
-      </Question>
-      <Question number={4} title="Em quais áreas você pode ajudar a LAJE?" hint="Marque uma ou mais.">
-        <div className="flex flex-wrap gap-x-5 gap-y-2.5">
-          {HELP_AREAS.map(area => (
-            <label key={area} className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
-              <input type="checkbox" checked={answers.helpAreas.includes(area)} onChange={() => toggleArea(area)} className="accent-emerald-500" />
-              {area}
+  const checks = (key: ChoiceKey, options = CHOICES[key]) => {
+    const values = answers.choices[key];
+    // Uma opção já marcada continua na lista mesmo que o evento saia do calendário.
+    const all = [...values.filter(v => !options.includes(v)), ...options];
+    return (
+      <>
+        <div className={optionGrid}>
+          {all.map(o => (
+            <label key={o} className="flex items-start gap-2 text-sm text-gray-200 cursor-pointer min-w-0">
+              <input type="checkbox" name={key} checked={values.includes(o)} onChange={() => set({ choices: { ...answers.choices, [key]: toggleChoice(values, o) } })} className="accent-emerald-500 mt-1 shrink-0" />
+              <span className="min-w-0 break-words">{o}</span>
             </label>
           ))}
         </div>
-        {answers.helpAreas.includes('Outra') && (
-          <input aria-label="Qual outra área?" className={`${input} mt-3`} required maxLength={200} placeholder="Qual outra área?" value={answers.helpAreaOther} onChange={e => set({ helpAreaOther: e.target.value })} />
+        {values.includes(OTHER) && (
+          <input name={`${key}-outros`} aria-label="Outros: qual?" placeholder="Outros: qual?" className={`${input} mt-3`} required pattern=".*\S.*" title="Escreva qual" maxLength={300} value={answers.others[key]} onChange={e => set({ others: { ...answers.others, [key]: e.target.value } })} />
         )}
-      </Question>
+      </>
+    );
+  };
+  const followUp = (title: string, content: ReactNode) => (
+    <div role="group" aria-label={title} className="mt-4 pt-4 border-t border-[var(--color-ink-faint)]">
+      <p className="text-sm text-white mb-3">{title}</p>
+      {content}
+    </div>
+  );
+
+  return (
+    <form onSubmit={e => void submit(e)} className="grid gap-5 lg:grid-cols-2">
+      <p className="text-sm text-gray-400 lg:col-span-2">
+        É quase tudo de marcar. Suas respostas ficam identificadas com seu nome e e-mail, e só você e a diretoria podem vê-las.
+      </p>
+      <Question wide number={1} title="O que você espera da LAJE em 2027?" hint="Marque uma ou mais.">{checks('expectations')}</Question>
+      <Question number={2} title="Quais tópicos do seu interesse você já estuda?" hint="Marque um ou mais.">{checks('currentTopics')}</Question>
+      <Question number={3} title="Quais tópicos do seu interesse você quer aprender?" hint="Marque um ou mais.">{checks('learnTopics')}</Question>
+      <Question number={4} title="Em quais áreas você pode ajudar a LAJE?" hint="Marque uma ou mais.">{checks('helpAreas')}</Question>
       <Question number={5} title="Você tem interesse em fazer pesquisa?" hint="Pesquisa acadêmica sobre jogos.">
         <Options name="researchInterest" options={RESEARCH_OPTIONS} value={answers.researchInterest} onChange={v => set({ researchInterest: v })} />
+        {isChoiceVisible('researchReason', answers) && followUp(`Por que ${answers.researchInterest.toLowerCase()}?`, checks('researchReason'))}
       </Question>
       <Question number={6} title="Você participou de algum evento da LAJE?">
-        <Options name="attendedEvent" options={EVENT_OPTIONS} value={answers.attendedEvent} onChange={v => set({ attendedEvent: v, eventDetails: '' })} />
-        {answers.attendedEvent && (
-          <div className="mt-4">
-            <Field label={answers.attendedEvent === 'Não' ? 'Por que não?' : 'Quais? (opcional)'}>
-              {text('eventDetails', answers.attendedEvent === 'Não' ? 'Por que não?' : 'Quais eventos?', answers.attendedEvent === 'Não')}
-            </Field>
-          </div>
-        )}
+        <Options name="attendedEvent" options={EVENT_OPTIONS} value={answers.attendedEvent} onChange={v => set({ attendedEvent: v })} />
+        {isChoiceVisible('events', answers) && followUp('Quais?', checks('events', eventOptions))}
+        {isChoiceVisible('noEventReason', answers) && followUp('Por que não?', checks('noEventReason'))}
       </Question>
-      <Question number={7} title="Quanto tempo você pretende dedicar à liga em 2027?">
-        <select aria-label="Quanto tempo você pretende dedicar à liga em 2027?" className={input} required value={answers.hours2027} onChange={e => set({ hours2027: e.target.value })}>
-          <option value="">Selecione...</option>
-          {HOURS_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
-        </select>
+      <Question number={7} title="Além dos eventos, o que você já fez na LAJE?" hint="Opcional. Marque tudo o que valer.">{checks('activities')}</Question>
+      <Question number={8} title="Quanto tempo você pretende dedicar à liga em 2027?">
+        <Options name="hours2027" options={HOURS_OPTIONS} value={answers.hours2027} onChange={v => set({ hours2027: v })} />
       </Question>
-      <Question number={8} title="Sugestões" hint="Opcional. Ideias, críticas, temas de eventos: vale tudo.">
-        {text('suggestions', 'Sugestões', false)}
+      <Question number={9} title="Quer sugerir ou contar mais alguma coisa?" hint="Opcional. Ideias, críticas, temas de eventos: vale tudo.">
+        <textarea aria-label="Sugestões" className={`${input} h-24 resize-y`} maxLength={3000} value={answers.suggestions} onChange={e => set({ suggestions: e.target.value })} />
       </Question>
 
-      {error && <p className="text-sm text-amber-300" role="alert">{error}</p>}
-      <div className="flex flex-wrap gap-2">
+      {error && <p className="text-sm text-amber-300 lg:col-span-2" role="alert">{error}</p>}
+      <div className="flex flex-wrap gap-2 lg:col-span-2">
         <button className={`${btn.primary} px-5 py-2.5 text-sm`} type="submit" disabled={saving}>{saving ? 'Enviando…' : saved ? 'Salvar alterações' : 'Enviar respostas'}</button>
         {saved && <button className={`${btn.ghost} px-5 py-2.5 text-sm`} type="button" onClick={() => { setAnswers(saved); setError(''); setEditing(false); }}>Cancelar</button>}
       </div>
@@ -186,13 +191,16 @@ function SurveyForm({ user }: { user: User }) {
 
 function AnswerList({ response: r }: { response: SurveyResponse }) {
   const items = [
-    ['Expectativas para 2027', r.expectations],
-    ['Já estuda', r.currentTopics],
-    ['Quer aprender', r.learnTopics],
-    ['Pode ajudar em', helpAreasText(r)],
+    ['Expectativas para 2027', choiceText(r, 'expectations')],
+    ['Já estuda', choiceText(r, 'currentTopics')],
+    ['Quer aprender', choiceText(r, 'learnTopics')],
+    ['Pode ajudar em', choiceText(r, 'helpAreas')],
     ['Interesse em pesquisa', r.researchInterest],
+    ['Justificativa do interesse em pesquisa', choiceText(r, 'researchReason')],
     ['Participou de evento', r.attendedEvent],
-    [r.attendedEvent === 'Não' ? 'Por que não participou' : 'Quais eventos', r.eventDetails],
+    ['Quais eventos', choiceText(r, 'events')],
+    ['Por que não participou', choiceText(r, 'noEventReason')],
+    ['O que fez além dos eventos', choiceText(r, 'activities')],
     ['Tempo para a liga em 2027', r.hours2027],
     ['Sugestões', r.suggestions],
   ];
@@ -213,6 +221,7 @@ function Counts({ title, options, values }: { title: string; options: string[]; 
     <div className={`${panel} p-4`}>
       <h4 className="text-sm font-bold text-white mb-3">{title}</h4>
       <ul className="space-y-1.5">
+        {!options.length && <li className="text-sm text-gray-400">Nenhuma resposta ainda.</li>}
         {options.map(o => (
           <li key={o} className="flex justify-between gap-3 text-sm text-gray-300">
             <span>{o}</span><b className="text-white">{values.filter(v => v === o).length}</b>
@@ -222,6 +231,12 @@ function Counts({ title, options, values }: { title: string; options: string[]; 
     </div>
   );
 }
+
+const RESULT_CHOICES: Array<[ChoiceKey, string]> = [
+  ['expectations', 'O que esperam da LAJE em 2027'], ['currentTopics', 'O que já estudam'], ['learnTopics', 'O que querem aprender'],
+  ['helpAreas', 'Áreas em que podem ajudar'], ['researchReason', 'Por que sim ou talvez para pesquisa'], ['events', 'Eventos em que participaram'],
+  ['noEventReason', 'Por que não foram a eventos'], ['activities', 'O que fizeram além dos eventos'],
+];
 
 function SurveyResults({ user }: { user: User }) {
   const [rows, setRows] = useState<SurveyResponse[] | null>(null);
@@ -263,10 +278,13 @@ function SurveyResults({ user }: { user: User }) {
         {!rows.length ? <Empty>Ninguém respondeu ainda.</Empty> : (
           <>
             <div className="grid gap-4 md:grid-cols-2 mb-6">
-              <Counts title="Áreas em que podem ajudar" options={HELP_AREAS} values={rows.flatMap(r => r.helpAreas)} />
-              <Counts title="Tempo para a liga em 2027" options={HOURS_OPTIONS} values={rows.map(r => r.hours2027)} />
+              {RESULT_CHOICES.map(([key, title]) => {
+                const values = rows.flatMap(r => r.choices[key]);
+                return <Counts key={key} title={title} options={Array.from(new Set([...(key === 'events' ? [] : CHOICES[key]), ...values]))} values={values} />;
+              })}
               <Counts title="Interesse em pesquisa" options={RESEARCH_OPTIONS} values={rows.map(r => r.researchInterest)} />
               <Counts title="Participou de algum evento" options={EVENT_OPTIONS} values={rows.map(r => r.attendedEvent)} />
+              <Counts title="Tempo para a liga em 2027" options={HOURS_OPTIONS} values={rows.map(r => r.hours2027)} />
             </div>
             <div className="space-y-2">
               {rows.map(r => (

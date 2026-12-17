@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
-import { AlertTriangle, ArrowRight, Briefcase, CalendarDays, CheckCircle2, ClipboardList, Gamepad2, Home, Hourglass, Kanban, MessageSquareText, PartyPopper, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Briefcase, CalendarDays, CheckCircle2, ClipboardList, Gamepad2, Home, Hourglass, Megaphone, Kanban, MessageSquareText, PartyPopper, Sparkles } from 'lucide-react';
 import type { TabType } from '../App';
 import type { OpeningItem, ProjectItem, ProposalItem, TaskItem } from '../lib/projects';
 import {
@@ -11,7 +11,7 @@ import { Empty, Loading, PageHeader, SectionTitle, Stat, btn, chip, chipColor, m
 import { Jam, loadJams } from '../lib/jams';
 import { dayMonth } from '../lib/birthdays';
 import { loadMySurvey } from '../lib/survey';
-import { XP, countGames, loadMySeason, xpFor } from '../lib/season';
+import { PortalUpdate, XP, countGames, loadMySeason, loadUpdates, xpFor } from '../lib/season';
 import { LevelCard } from './SeasonPage';
 import { Confetti } from './Celebrations';
 
@@ -54,6 +54,7 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
   const [surveyDone, setSurveyDone] = useState<boolean | null>(null);
   const [seasonXp, setSeasonXp] = useState<number | null>(null);
   const [games, setGames] = useState<{ total: number; projects: number; jams: number } | null>(null);
+  const [news, setNews] = useState<PortalUpdate | null>(null);
 
   useEffect(() => {
     Promise.allSettled([loadMyProfile(user), loadProjects(), loadTasks(), loadOpenings(), loadEvents(), loadMyProposals(user)]).then(([p, pr, t, o, e, pp]) => {
@@ -68,6 +69,8 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
     });
     loadJams().then(setJams).catch(() => undefined);
     countGames().then(setGames).catch(() => undefined);
+    // Mostra a novidade mais recente por 7 dias.
+    loadUpdates().then(list => setNews(list.find(u => Date.now() - u.createdAt < 7 * 86_400_000) || null)).catch(() => undefined);
     loadMySurvey(user).then(r => setSurveyDone(!!r)).catch(() => undefined);
   }, [user]);
 
@@ -133,6 +136,17 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
             </div>
           </div>
         </>
+      )}
+
+      {news && (
+        <button type="button" onClick={() => onNavigate('novidades')} className="w-full text-left mb-6 p-4 border border-sky-400/40 bg-sky-500/10 flex items-center gap-3 cursor-pointer hover:bg-sky-500/15">
+          <Megaphone size={20} className="text-sky-300 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 text-sm text-gray-100">
+            <b className="text-white">Novidade no portal:</b> {news.title}
+            <span className="block text-xs text-gray-400">por {news.authorName} · {fmtDate(news.createdAt)}</span>
+          </span>
+          <ArrowRight size={14} className="ml-auto text-sky-300 shrink-0" aria-hidden="true" />
+        </button>
       )}
 
       {surveyDone === false && (

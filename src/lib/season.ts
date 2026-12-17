@@ -10,6 +10,7 @@
  *   profileEmails/{uid}    { email }                                 só a diretoria lê; liga o uid ao cadastro
  *   thanks/{id}            agradecimento de um membro a outro        todo membro lê; quem enviou pode apagar
  *   bonuses/{id}           XP extra dado pela diretoria, com motivo  todo membro lê; diretoria dá, nunca para si
+ *   updates/{id}           novidade publicada no portal              todo membro lê; diretoria publica
  *
  * Só a diretoria pode ler as presenças e as pesquisas de todo mundo. Por isso o ranking é montado
  * quando alguém da diretoria abre a Temporada, e cada membro vê o próprio XP calculado na hora.
@@ -68,8 +69,10 @@ export const yearRange = (year: number): Season => ({ id: String(year), name: St
 
 // ---------------------------------------------------------------- XP e níveis
 
-export const XP = { task: 30, event: 20, jam: 40, jamGame: 30, project: 40, survey: 25, thanks: 10 };
+export const XP = { task: 30, event: 20, jam: 40, jamGame: 30, project: 40, survey: 25, thanks: 10, update: 30 };
 const THANKS_CAP = 10;
+/** Novidades do portal que valem XP por temporada, por pessoa. */
+export const UPDATE_CAP = 5;
 
 export const XP_RULES: Array<{ label: string; xp: number; note: string }> = [
   { label: 'Tarefa entregue', xp: XP.task, note: 'no quadro do projeto ou no mural' },
@@ -79,6 +82,7 @@ export const XP_RULES: Array<{ label: string; xp: number; note: string }> = [
   { label: 'Projeto da LAJE', xp: XP.project, note: 'por projeto ativo em que você está' },
   { label: 'Recebeu um "valeu!"', xp: XP.thanks, note: `por pessoa diferente, até ${THANKS_CAP} por temporada` },
   { label: 'Pesquisa 2027 respondida', xp: XP.survey, note: `vale na temporada ${SURVEY_SEASON}` },
+  { label: 'Novidade do portal publicada', xp: XP.update, note: `até ${UPDATE_CAP} por temporada; quem fez a atualização publica` },
   { label: 'Bônus da diretoria', xp: 0, note: 'com o motivo publicado no mural; ninguém dá para si mesmo' },
 ];
 
@@ -123,15 +127,20 @@ export interface SeasonStats {
   thanks: number;
   /** Soma dos bônus da diretoria. */
   bonusXp: number;
+  /** Novidades do portal publicadas (já limitado ao teto). */
+  updates: number;
 }
 
 export const xpFor = (s: SeasonStats) =>
   s.tasks * XP.task + s.events * XP.event + s.jams * XP.jam + s.jamGames * XP.jamGame + s.projects * XP.project
-  + (s.survey ? XP.survey : 0) + s.thanks * XP.thanks + s.bonusXp;
+  + (s.survey ? XP.survey : 0) + s.thanks * XP.thanks + s.bonusXp + s.updates * XP.update;
 
 // ---------------------------------------------------------------- atividade
 
 export interface Thanks { id: string; fromUid: string; fromName: string; toUid: string; toName: string; message: string; createdAt: number }
+
+/** Novidade publicada no portal. `season` diz em qual temporada o XP conta. */
+export interface PortalUpdate { id: string; authorUid: string; authorName: string; title: string; description: string; season: string; createdAt: number }
 
 /** XP extra dado por alguém da diretoria. `season` diz em qual temporada ele conta. */
 export interface Bonus { id: string; fromUid: string; fromName: string; toUid: string; toName: string; xp: number; reason: string; season: string; createdAt: number }
@@ -146,6 +155,7 @@ export interface Activity {
   survey: boolean;
   thanks: Thanks[];
   bonuses: Bonus[];
+  updates: PortalUpdate[];
 }
 
 const toTime = (value?: string | number) => {
@@ -169,6 +179,7 @@ export function inRange(a: Activity, range: Season) {
     thanks: a.thanks.filter(t => within(range, t.createdAt)),
     // Na temporada, vale a temporada marcada no bônus; no ano (retrospectiva), a data em que foi dado.
     bonuses: a.bonuses.filter(b => (range.id.includes('.') ? b.season === range.id : within(range, b.createdAt))),
+    updates: a.updates.filter(u => (range.id.includes('.') ? u.season === range.id : within(range, u.createdAt))),
   };
 }
 
@@ -185,6 +196,7 @@ export function statsFrom(a: Activity, season: Season): SeasonStats {
     survey: a.survey && (season.id === SURVEY_SEASON || season.id === String(FIRST_YEAR)),
     thanks: Math.min(THANKS_CAP, new Set(r.thanks.map(t => t.fromUid)).size),
     bonusXp: r.bonuses.reduce((sum, b) => sum + Math.min(BONUS_MAX, Math.max(0, Number(b.xp) || 0)), 0),
+    updates: Math.min(UPDATE_CAP, r.updates.length),
   };
 }
 
@@ -192,6 +204,20 @@ async function loadAllTeams(): Promise<JamTeam[]> {
   const snap = await getDocs(collection(db, 'jamTeams'));
   return snap.docs.map(d => ({ id: d.id, ...(d.data() as Omit<JamTeam, 'id'>) }));
 }
+
+export async function loadUpdates(): Promise<PortalUpdate[]> {
+  const snap = await getDocs(collection(db, 'updates'));
+  return snap.docs.map(d => ({ id: d.id, ...(d.data() as Omit<PortalUpdate, 'id'>) })).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Só diretoria. Quem publica é o autor e ganha o XP. */
+export async function publishUpdate(user: User, author: Profile, title: string, description: string) {
+  await addDoc(collection(db, 'updates'), {
+    authorUid: user.uid, authorName: author.name, title: title.trim().slice(0, 120), description: description.trim().slice(0, 1000),
+    season: currentSeason().id, createdAt: Date.now(),
+  });
+}
+export const deleteUpdate = (id: string) => deleteDoc(doc(db, 'updates', id));
 
 export async function loadBonuses(): Promise<Bonus[]> {
   const snap = await getDocs(collection(db, 'bonuses'));
@@ -205,7 +231,7 @@ export async function loadThanks(): Promise<Thanks[]> {
 
 /** Atividade da pessoa logada, com o que ela pode ler. */
 export async function loadMyActivity(user: User, profileName?: string): Promise<Activity> {
-  const [tasks, attendance, teams, jams, projects, survey, thanks, bonuses] = await Promise.all([
+  const [tasks, attendance, teams, jams, projects, survey, thanks, bonuses, updates] = await Promise.all([
     loadTasks().catch(() => [] as TaskItem[]),
     loadMyAttendance(user).catch(() => [] as AttendanceRecord[]),
     loadAllTeams().catch(() => [] as JamTeam[]),
@@ -214,6 +240,7 @@ export async function loadMyActivity(user: User, profileName?: string): Promise<
     loadMySurvey(user).catch(() => null),
     loadThanks().catch(() => [] as Thanks[]),
     loadBonuses().catch(() => [] as Bonus[]),
+    loadUpdates().catch(() => [] as PortalUpdate[]),
   ]);
   return {
     tasks: tasks.filter(t => isMine(t, user) && isDone(t)),
@@ -224,6 +251,7 @@ export async function loadMyActivity(user: User, profileName?: string): Promise<
     survey: !!survey,
     thanks: thanks.filter(t => t.toUid === user.uid),
     bonuses: bonuses.filter(b => b.toUid === user.uid),
+    updates: updates.filter(u => u.authorUid === user.uid),
   };
 }
 
@@ -360,7 +388,7 @@ export async function loadRanking(season: Season): Promise<Ranking | null> {
 
 /** Só a diretoria: lê a atividade de todos os membros ativos e grava o ranking da temporada. */
 export async function rebuildRanking(season = currentSeason()): Promise<Ranking> {
-  const [members, tasks, attendance, teams, jams, projects, surveys, thanks, emails, bonuses] = await Promise.all([
+  const [members, tasks, attendance, teams, jams, projects, surveys, thanks, emails, bonuses, updates] = await Promise.all([
     getDocs(collection(db, 'responses')).then(s => s.docs.map(d => d.data())),
     loadTasks(),
     getDocs(collection(db, 'attendance')).then(s => s.docs.map(d => d.data() as AttendanceRecord)),
@@ -371,6 +399,7 @@ export async function rebuildRanking(season = currentSeason()): Promise<Ranking>
     loadThanks().catch(() => [] as Thanks[]),
     getDocs(collection(db, 'profileEmails')).then(s => s.docs.map(d => ({ uid: d.id, email: String(d.data().email || '') }))).catch(() => []),
     loadBonuses().catch(() => [] as Bonus[]),
+    loadUpdates().catch(() => [] as PortalUpdate[]),
   ]);
 
   const seen = new Set<string>();
@@ -393,6 +422,7 @@ export async function rebuildRanking(season = currentSeason()): Promise<Ranking>
       survey: surveys.some(r => sameEmail(r.email, email)),
       thanks: uid ? thanks.filter(t => t.toUid === uid) : [],
       bonuses: uid ? bonuses.filter(b => b.toUid === uid) : [],
+      updates: uid ? updates.filter(u => u.authorUid === uid) : [],
     }, season));
     if (xp > 0) entries.push({ uid, name: String(m.name || 'Membro').slice(0, 120), xp });
   }

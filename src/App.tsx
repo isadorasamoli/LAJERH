@@ -4,7 +4,7 @@ import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, orderBy, wh
 import { db } from './lib/firebase';
 import { sendWelcomeEmail } from './lib/workspace';
 import { initAuth, googleSignIn, logout, getAccessToken } from './lib/auth';
-import { Terminal, LayoutDashboard, LogOut, Calendar as CalendarIcon, Moon, Sun, Settings, History, Gamepad2, HelpCircle, FileText, Home, UserRound, Trophy, BookOpen, Activity, Lightbulb, ClipboardList, Sparkles, Heart } from 'lucide-react';
+import { Terminal, LayoutDashboard, LogOut, Calendar as CalendarIcon, Moon, Sun, Settings, History, Gamepad2, HelpCircle, FileText, Home, UserRound, Trophy, BookOpen, Activity, Lightbulb, ClipboardList, Sparkles, Heart, Megaphone } from 'lucide-react';
 import Form from './components/Form';
 import Dashboard from './components/Dashboard';
 import CalendarTab from './components/CalendarTab';
@@ -27,15 +27,16 @@ import SurveyPage from './components/SurveyPage';
 import SeasonPage from './components/SeasonPage';
 import ThanksWall from './components/ThanksWall';
 import Retrospective from './components/Retrospective';
+import PortalNews from './components/PortalNews';
 import { touchProfile } from './lib/season';
 import { KonamiEasterEgg } from './components/Celebrations';
 import { loadMyProfile } from './lib/portal';
 import { toast } from 'react-hot-toast';
 
-export type TabType = 'home' | 'temporada' | 'mural' | 'retrospectiva' | 'form' | 'pesquisa' | 'projects' | 'informal' | 'calendar' | 'jams' | 'resources' | 'portfolio' | 'doubts'
+export type TabType = 'home' | 'novidades' | 'temporada' | 'mural' | 'retrospectiva' | 'form' | 'pesquisa' | 'projects' | 'informal' | 'calendar' | 'jams' | 'resources' | 'portfolio' | 'doubts'
   | 'health' | 'dashboard' | 'extension' | 'logs' | 'settings';
 export const ADMIN_TABS: TabType[] = ['health', 'dashboard', 'extension', 'logs', 'settings'];
-const VALID_TABS: TabType[] = ['home', 'temporada', 'mural', 'retrospectiva', 'form', 'pesquisa','projects', 'informal', 'calendar', 'jams', 'resources', 'portfolio', 'doubts', 'health', 'dashboard', 'extension', 'logs', 'settings'];
+const VALID_TABS: TabType[] = ['home', 'novidades', 'temporada', 'mural', 'retrospectiva', 'form', 'pesquisa','projects', 'informal', 'calendar', 'jams', 'resources', 'portfolio', 'doubts', 'health', 'dashboard', 'extension', 'logs', 'settings'];
 
 type NavItem = { id: TabType; label: string; short?: string; icon: typeof Home };
 const NAV_GROUPS: Array<{ title: string; adminOnly?: boolean; items: NavItem[] }> = [
@@ -43,6 +44,7 @@ const NAV_GROUPS: Array<{ title: string; adminOnly?: boolean; items: NavItem[] }
     title: 'Aplicações',
     items: [
       { id: 'home', label: 'Meu painel', icon: Home },
+      { id: 'novidades', label: 'Novidades do portal', short: 'Novidades', icon: Megaphone },
       { id: 'temporada', label: 'Temporada', icon: Sparkles },
       { id: 'mural', label: 'Mural de "valeu!"', short: 'Valeu!', icon: Heart },
       { id: 'form', label: 'Formulário RH', short: 'Formulário', icon: Terminal },
@@ -478,6 +480,7 @@ export default function App() {
           {activeTab === 'health' && isAdmin && <ProjectHealth />}
           {activeTab === 'form' && <Form user={user} token={token || ''} />}
           {activeTab === 'temporada' && user && <SeasonPage user={user} isAdmin={isAdmin} onNavigate={tab => handleTabChange(tab)} />}
+          {activeTab === 'novidades' && user && <PortalNews user={user} isAdmin={isAdmin} />}
           {activeTab === 'mural' && user && <ThanksWall user={user} isAdmin={isAdmin} />}
           {activeTab === 'retrospectiva' && user && <Retrospective user={user} onNavigate={tab => handleTabChange(tab)} />}
           {activeTab === 'pesquisa' && user && <SurveyPage user={user} isAdmin={isAdmin} />}

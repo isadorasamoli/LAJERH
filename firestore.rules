@@ -496,6 +496,23 @@ service cloud.firestore {
       allow delete: if isAdmin() && resource.data.toUid != request.auth.uid;
     }
 
+    // Novidades do portal: post público de cada atualização. Diretoria publica em nome próprio.
+    match /updates/{updateId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin()
+        && incoming().keys().hasOnly(['authorUid', 'authorName', 'title', 'description', 'season', 'createdAt'])
+        && incoming().authorUid == request.auth.uid
+        && incoming().authorName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name
+        && incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 120
+        && incoming().description is string && incoming().description.size() > 0 && incoming().description.size() <= 1000
+        && incoming().season is string && incoming().season.matches('^[0-9]{4}[.][12]$')
+        && incoming().createdAt is number
+        && incoming().createdAt > request.time.toMillis() - 300000
+        && incoming().createdAt < request.time.toMillis() + 300000;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
     // Vitrine pública (#vitrine): só os campos públicos de cada jogo.
     match /showcase/{projectId} {
       allow read: if true;

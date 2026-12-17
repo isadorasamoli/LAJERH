@@ -296,7 +296,7 @@ export default function SeasonPage({ user, isAdmin, onNavigate }: { user: User; 
                   <div className="text-sm text-gray-100">{r.label}</div>
                   <div className="text-xs text-gray-500">{r.note}</div>
                 </div>
-                <b className="text-sm text-emerald-300 shrink-0">+{r.xp}</b>
+                <b className="text-sm text-emerald-300 shrink-0">{r.xp ? `+${r.xp}` : "variável"}</b>
               </li>
             ))}
           </ul>

@@ -475,6 +475,27 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isSignedIn() && resource.data.fromUid == request.auth.uid);
     }
 
+    // Bônus da diretoria: XP extra com motivo público. Só diretoria dá, e nunca para si mesma.
+    match /bonuses/{bonusId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin()
+        && incoming().keys().hasOnly(['fromUid', 'fromName', 'toUid', 'toName', 'xp', 'reason', 'season', 'createdAt'])
+        && incoming().fromUid == request.auth.uid
+        && incoming().toUid is string && incoming().toUid != request.auth.uid
+        && exists(/databases/$(database)/documents/profiles/$(incoming().toUid))
+        && incoming().fromName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name
+        && incoming().toName == get(/databases/$(database)/documents/profiles/$(incoming().toUid)).data.name
+        && incoming().xp is int && incoming().xp >= 1 && incoming().xp <= 200
+        && incoming().reason is string && incoming().reason.size() > 0 && incoming().reason.size() <= 200
+        && incoming().season is string && incoming().season.matches('^[0-9]{4}[.][12]$')
+        && incoming().createdAt is number
+        && incoming().createdAt > request.time.toMillis() - 300000
+        && incoming().createdAt < request.time.toMillis() + 300000;
+      allow update: if false;
+      // Diretoria pode apagar um bônus errado, menos um que foi dado para ela mesma.
+      allow delete: if isAdmin() && resource.data.toUid != request.auth.uid;
+    }
+
     // Vitrine pública (#vitrine): só os campos públicos de cada jogo.
     match /showcase/{projectId} {
       allow read: if true;

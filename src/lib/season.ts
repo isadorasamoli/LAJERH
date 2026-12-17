@@ -9,6 +9,7 @@
  *   profiles/{uid}         nome, avatar, título e moldura            todo membro lê; cada um grava o seu
  *   profileEmails/{uid}    { email }                                 só a diretoria lê; liga o uid ao cadastro
  *   thanks/{id}            agradecimento de um membro a outro        todo membro lê; quem enviou pode apagar
+ *   bonuses/{id}           XP extra dado pela diretoria, com motivo  todo membro lê; diretoria dá, nunca para si
  *
  * Só a diretoria pode ler as presenças e as pesquisas de todo mundo. Por isso o ranking é montado
  * quando alguém da diretoria abre a Temporada, e cada membro vê o próprio XP calculado na hora.
@@ -78,7 +79,11 @@ export const XP_RULES: Array<{ label: string; xp: number; note: string }> = [
   { label: 'Projeto da LAJE', xp: XP.project, note: 'por projeto ativo em que você está' },
   { label: 'Recebeu um "valeu!"', xp: XP.thanks, note: `por pessoa diferente, até ${THANKS_CAP} por temporada` },
   { label: 'Pesquisa 2027 respondida', xp: XP.survey, note: `vale na temporada ${SURVEY_SEASON}` },
+  { label: 'Bônus da diretoria', xp: 0, note: 'com o motivo publicado no mural; ninguém dá para si mesmo' },
 ];
+
+/** Teto de cada bônus da diretoria. */
+export const BONUS_MAX = 200;
 
 const LEVELS = [
   { xp: 0, name: 'Novato' },
@@ -116,15 +121,20 @@ export interface SeasonStats {
   survey: boolean;
   /** Pessoas diferentes que agradeceram (já limitado ao teto). */
   thanks: number;
+  /** Soma dos bônus da diretoria. */
+  bonusXp: number;
 }
 
 export const xpFor = (s: SeasonStats) =>
   s.tasks * XP.task + s.events * XP.event + s.jams * XP.jam + s.jamGames * XP.jamGame + s.projects * XP.project
-  + (s.survey ? XP.survey : 0) + s.thanks * XP.thanks;
+  + (s.survey ? XP.survey : 0) + s.thanks * XP.thanks + s.bonusXp;
 
 // ---------------------------------------------------------------- atividade
 
 export interface Thanks { id: string; fromUid: string; fromName: string; toUid: string; toName: string; message: string; createdAt: number }
+
+/** XP extra dado por alguém da diretoria. `season` diz em qual temporada ele conta. */
+export interface Bonus { id: string; fromUid: string; fromName: string; toUid: string; toName: string; xp: number; reason: string; season: string; createdAt: number }
 
 /** Tudo o que conta de uma pessoa, já filtrado para ela (sem filtro de data). */
 export interface Activity {
@@ -135,6 +145,7 @@ export interface Activity {
   projects: ProjectItem[];
   survey: boolean;
   thanks: Thanks[];
+  bonuses: Bonus[];
 }
 
 const toTime = (value?: string | number) => {
@@ -156,6 +167,8 @@ export function inRange(a: Activity, range: Season) {
     events: a.attendance.filter(e => within(range, e.eventDate)),
     teams: a.teams.filter(t => within(range, teamDate(a, t))),
     thanks: a.thanks.filter(t => within(range, t.createdAt)),
+    // Na temporada, vale a temporada marcada no bônus; no ano (retrospectiva), a data em que foi dado.
+    bonuses: a.bonuses.filter(b => (range.id.includes('.') ? b.season === range.id : within(range, b.createdAt))),
   };
 }
 
@@ -171,12 +184,18 @@ export function statsFrom(a: Activity, season: Season): SeasonStats {
     // A pesquisa é da temporada 2027.1, então conta mesmo respondida na pré-temporada.
     survey: a.survey && (season.id === SURVEY_SEASON || season.id === String(FIRST_YEAR)),
     thanks: Math.min(THANKS_CAP, new Set(r.thanks.map(t => t.fromUid)).size),
+    bonusXp: r.bonuses.reduce((sum, b) => sum + Math.min(BONUS_MAX, Math.max(0, Number(b.xp) || 0)), 0),
   };
 }
 
 async function loadAllTeams(): Promise<JamTeam[]> {
   const snap = await getDocs(collection(db, 'jamTeams'));
   return snap.docs.map(d => ({ id: d.id, ...(d.data() as Omit<JamTeam, 'id'>) }));
+}
+
+export async function loadBonuses(): Promise<Bonus[]> {
+  const snap = await getDocs(collection(db, 'bonuses'));
+  return snap.docs.map(d => ({ id: d.id, ...(d.data() as Omit<Bonus, 'id'>) })).sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function loadThanks(): Promise<Thanks[]> {
@@ -186,7 +205,7 @@ export async function loadThanks(): Promise<Thanks[]> {
 
 /** Atividade da pessoa logada, com o que ela pode ler. */
 export async function loadMyActivity(user: User, profileName?: string): Promise<Activity> {
-  const [tasks, attendance, teams, jams, projects, survey, thanks] = await Promise.all([
+  const [tasks, attendance, teams, jams, projects, survey, thanks, bonuses] = await Promise.all([
     loadTasks().catch(() => [] as TaskItem[]),
     loadMyAttendance(user).catch(() => [] as AttendanceRecord[]),
     loadAllTeams().catch(() => [] as JamTeam[]),
@@ -194,6 +213,7 @@ export async function loadMyActivity(user: User, profileName?: string): Promise<
     loadProjects().catch(() => [] as ProjectItem[]),
     loadMySurvey(user).catch(() => null),
     loadThanks().catch(() => [] as Thanks[]),
+    loadBonuses().catch(() => [] as Bonus[]),
   ]);
   return {
     tasks: tasks.filter(t => isMine(t, user) && isDone(t)),
@@ -203,6 +223,7 @@ export async function loadMyActivity(user: User, profileName?: string): Promise<
     projects: projects.filter(p => isInProject(p, user, profileName)),
     survey: !!survey,
     thanks: thanks.filter(t => t.toUid === user.uid),
+    bonuses: bonuses.filter(b => b.toUid === user.uid),
   };
 }
 
@@ -316,6 +337,17 @@ export async function sendThanks(user: User, from: Profile, to: Profile, message
 }
 export const deleteThanks = (id: string) => deleteDoc(doc(db, 'thanks', id));
 
+/** Só diretoria, e nunca para si mesma (a regra do banco também barra). Conta na temporada atual. */
+export async function giveBonus(user: User, from: Profile, to: Profile, xp: number, reason: string) {
+  if (to.uid === user.uid) throw new Error('Ninguém pode dar bônus para si mesmo.');
+  await addDoc(collection(db, 'bonuses'), {
+    fromUid: user.uid, fromName: from.name, toUid: to.uid, toName: to.name,
+    xp: Math.round(Math.min(BONUS_MAX, Math.max(1, xp))), reason: reason.trim().slice(0, 200),
+    season: currentSeason().id, createdAt: Date.now(),
+  });
+}
+export const deleteBonus = (id: string) => deleteDoc(doc(db, 'bonuses', id));
+
 // ---------------------------------------------------------------- ranking
 
 export interface RankingEntry { uid: string; name: string; xp: number }
@@ -328,7 +360,7 @@ export async function loadRanking(season: Season): Promise<Ranking | null> {
 
 /** Só a diretoria: lê a atividade de todos os membros ativos e grava o ranking da temporada. */
 export async function rebuildRanking(season = currentSeason()): Promise<Ranking> {
-  const [members, tasks, attendance, teams, jams, projects, surveys, thanks, emails] = await Promise.all([
+  const [members, tasks, attendance, teams, jams, projects, surveys, thanks, emails, bonuses] = await Promise.all([
     getDocs(collection(db, 'responses')).then(s => s.docs.map(d => d.data())),
     loadTasks(),
     getDocs(collection(db, 'attendance')).then(s => s.docs.map(d => d.data() as AttendanceRecord)),
@@ -338,6 +370,7 @@ export async function rebuildRanking(season = currentSeason()): Promise<Ranking>
     loadSurveyResponses(),
     loadThanks().catch(() => [] as Thanks[]),
     getDocs(collection(db, 'profileEmails')).then(s => s.docs.map(d => ({ uid: d.id, email: String(d.data().email || '') }))).catch(() => []),
+    loadBonuses().catch(() => [] as Bonus[]),
   ]);
 
   const seen = new Set<string>();
@@ -359,6 +392,7 @@ export async function rebuildRanking(season = currentSeason()): Promise<Ranking>
       projects: projects.filter(p => isInProject(p, person, m.name)),
       survey: surveys.some(r => sameEmail(r.email, email)),
       thanks: uid ? thanks.filter(t => t.toUid === uid) : [],
+      bonuses: uid ? bonuses.filter(b => b.toUid === uid) : [],
     }, season));
     if (xp > 0) entries.push({ uid, name: String(m.name || 'Membro').slice(0, 120), xp });
   }

@@ -425,6 +425,56 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Temporada (#temporada): ranking pronto, montado pela diretoria a partir da atividade de todos.
+    match /season/{seasonId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin()
+        && incoming().keys().hasOnly(['entries', 'updatedAt'])
+        && incoming().entries is list && incoming().entries.size() <= 200
+        && incoming().updatedAt is number;
+    }
+
+    // Perfil público da Temporada: nome (o da conta Google), avatar, título e moldura. Cada um grava o seu.
+    match /profiles/{uid} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && uid == request.auth.uid
+        && incoming().keys().hasOnly(['name', 'avatar', 'title', 'frame', 'bestLevel', 'updatedAt'])
+        && incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 120
+        && incoming().name == request.auth.token.get('name', incoming().name)
+        && incoming().avatar is string && incoming().avatar.size() <= 16
+        && incoming().title is string && incoming().title.size() <= 60
+        && incoming().frame is string && incoming().frame.size() <= 20
+        && incoming().bestLevel is int && incoming().bestLevel >= 1 && incoming().bestLevel <= 10
+        && incoming().updatedAt is number;
+      allow delete: if isAdmin() || (isSignedIn() && uid == request.auth.uid);
+    }
+
+    // Liga o uid ao e-mail para o ranking. Só a diretoria lê; cada um grava o próprio e-mail.
+    match /profileEmails/{uid} {
+      allow read: if isAdmin();
+      allow create, update: if isSignedIn() && uid == request.auth.uid
+        && incoming().keys().hasOnly(['email'])
+        && incoming().email == myEmailLower();
+    }
+
+    // Mural de "valeu!": um membro agradece outro. Nomes conferidos com os perfis; data perto da hora real.
+    match /thanks/{thanksId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && incoming().keys().hasOnly(['fromUid', 'fromName', 'toUid', 'toName', 'message', 'createdAt'])
+        && incoming().fromUid == request.auth.uid
+        && incoming().toUid is string && incoming().toUid != request.auth.uid
+        && exists(/databases/$(database)/documents/profiles/$(incoming().toUid))
+        && incoming().fromName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name
+        && incoming().toName == get(/databases/$(database)/documents/profiles/$(incoming().toUid)).data.name
+        && incoming().message is string && incoming().message.size() > 0 && incoming().message.size() <= 280
+        && incoming().createdAt is number
+        && incoming().createdAt > request.time.toMillis() - 300000
+        && incoming().createdAt < request.time.toMillis() + 300000;
+      allow update: if false;
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.fromUid == request.auth.uid);
+    }
+
     // Vitrine pública (#vitrine): só os campos públicos de cada jogo.
     match /showcase/{projectId} {
       allow read: if true;

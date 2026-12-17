@@ -154,11 +154,26 @@ function SurveyForm({ user }: { user: User }) {
     </div>
   );
 
+  // Barra de progresso: só conta o que é obrigatório e está visível agora.
+  const steps = [
+    ...REQUIRED_CHOICES.filter(([key]) => isChoiceVisible(key, answers)).map(([key]) => answers.choices[key].length > 0),
+    !!answers.researchInterest, !!answers.attendedEvent, !!answers.hours2027,
+  ];
+  const percent = Math.round((steps.filter(Boolean).length / steps.length) * 100);
+
   return (
     <form onSubmit={e => void submit(e)} className="grid gap-5 lg:grid-cols-2">
       <p className="text-sm text-gray-400 lg:col-span-2">
         É quase tudo de marcar. Suas respostas ficam identificadas com seu nome e e-mail, e só você e a diretoria podem vê-las.
       </p>
+      <div className="lg:col-span-2 sticky top-0 z-10 bg-[var(--color-bg-dark)] py-2">
+        <div className="flex justify-between text-xs text-gray-400 mb-1">
+          <span>{percent === 100 ? 'Tudo pronto! Só enviar 🎉' : 'Seu progresso'}</span><span>{percent}%</span>
+        </div>
+        <div className="h-2 bg-[rgba(255,255,255,0.06)] overflow-hidden" role="progressbar" aria-label="Progresso da pesquisa" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+          <div className="h-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${percent}%` }} />
+        </div>
+      </div>
       <Question wide number={1} title="O que você espera da LAJE em 2027?" hint="Marque uma ou mais.">{checks('expectations')}</Question>
       <Question number={2} title="Quais tópicos do seu interesse você já estuda?" hint="Marque um ou mais.">{checks('currentTopics')}</Question>
       <Question number={3} title="Quais tópicos do seu interesse você quer aprender?" hint="Marque um ou mais.">{checks('learnTopics')}</Question>

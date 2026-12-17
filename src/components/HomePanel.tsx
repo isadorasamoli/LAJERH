@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
-import { AlertTriangle, ArrowRight, Briefcase, CalendarDays, CheckCircle2, Gamepad2, Home, Kanban, MessageSquareText, PartyPopper } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Briefcase, CalendarDays, CheckCircle2, ClipboardList, Gamepad2, Home, Hourglass, Kanban, MessageSquareText, PartyPopper, Sparkles } from 'lucide-react';
 import type { TabType } from '../App';
 import type { OpeningItem, ProjectItem, ProposalItem, TaskItem } from '../lib/projects';
 import {
@@ -8,6 +8,21 @@ import {
   loadEvents, loadMyProfile, loadMyProposals, loadOpenings, loadProjects, loadTasks, norm,
 } from '../lib/portal';
 import { Empty, Loading, PageHeader, SectionTitle, Stat, btn, chip, chipColor, mono, panel } from './PortalUI';
+import { Jam, loadJams } from '../lib/jams';
+import { dayMonth } from '../lib/birthdays';
+import { loadMySurvey } from '../lib/survey';
+import { XP, countGames, loadMySeason, xpFor } from '../lib/season';
+import { LevelCard } from './SeasonPage';
+import { Confetti } from './Celebrations';
+
+/** "Faltam 3 dias", "É amanhã", "É hoje, às 19:00". */
+function countdownText(when: Date) {
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(when) - startOfDay(new Date())) / 86_400_000);
+  if (days <= 0) return `É hoje${when.getHours() || when.getMinutes() ? `, às ${when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}!`;
+  if (days === 1) return 'É amanhã!';
+  return `Faltam ${days} dias`;
+}
 
 /** Palavras que ligam a área do membro às vagas e tarefas avulsas. */
 const AREA_WORDS: Record<string, string[]> = {
@@ -35,6 +50,10 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [proposals, setProposals] = useState<ProposalItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [jams, setJams] = useState<Jam[]>([]);
+  const [surveyDone, setSurveyDone] = useState<boolean | null>(null);
+  const [seasonXp, setSeasonXp] = useState<number | null>(null);
+  const [games, setGames] = useState<{ total: number; projects: number; jams: number } | null>(null);
 
   useEffect(() => {
     Promise.allSettled([loadMyProfile(user), loadProjects(), loadTasks(), loadOpenings(), loadEvents(), loadMyProposals(user)]).then(([p, pr, t, o, e, pp]) => {
@@ -45,7 +64,11 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
       if (e.status === 'fulfilled') setEvents(e.value);
       if (pp.status === 'fulfilled') setProposals(pp.value);
       setLoading(false);
+      loadMySeason(user, p.status === 'fulfilled' ? p.value?.name : undefined).then(s => setSeasonXp(xpFor(s))).catch(() => undefined);
     });
+    loadJams().then(setJams).catch(() => undefined);
+    countGames().then(setGames).catch(() => undefined);
+    loadMySurvey(user).then(r => setSurveyDone(!!r)).catch(() => undefined);
   }, [user]);
 
   const openProject = (projectId?: string) => {
@@ -78,6 +101,17 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
       return out;
     });
 
+  const today = new Date();
+  const isBirthday = !!profile?.birthday && dayMonth(profile.birthday) === `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}`;
+
+  // O que vem primeiro: o próximo evento do calendário ou o início/fim de uma jam.
+  const nextUp = [
+    ...events.filter(e => new Date(e.date).getTime() > Date.now()).map(e => ({ title: e.title, when: new Date(e.date), kind: 'Próximo evento' })),
+    ...jams.filter(j => j.phase === 'inscricoes' && j.startsAt).map(j => ({ title: j.title, when: new Date(`${j.startsAt}T00:00:00`), kind: 'Começa a jam' })),
+    ...jams.filter(j => j.phase === 'andamento' && j.endsAt).map(j => ({ title: j.title, when: new Date(`${j.endsAt}T23:59:00`), kind: 'Acaba a jam' })),
+  ].filter(x => !Number.isNaN(x.when.getTime()) && x.when.getTime() > Date.now() - 12 * 3_600_000)
+    .sort((a, b) => a.when.getTime() - b.when.getTime())[0];
+
   if (loading) return <Loading>Montando o seu painel…</Loading>;
 
   return (
@@ -87,6 +121,59 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
         title={`Olá, ${name.split(' ')[0]}!`}
         subtitle={profile?.leagueRole ? `${profile.leagueRole}${profile.course ? ` · ${profile.course}` : ''}` : 'Seu resumo na LAJE'}
       />
+
+      {isBirthday && (
+        <>
+          <Confetti />
+          <div role="status" className="mb-6 p-5 border border-pink-400/40 bg-pink-500/10 flex items-center gap-4">
+            <span className="text-4xl" aria-hidden="true">🎂</span>
+            <div>
+              <div className="text-lg font-bold text-white">Feliz aniversário, {name.split(' ')[0]}!</div>
+              <div className="text-sm text-gray-300">A LAJE inteira deseja um dia incrível para você. Que venham muitos jogos pela frente!</div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {surveyDone === false && (
+        <div className="mb-6 p-4 border border-emerald-500/40 bg-emerald-500/10 flex flex-wrap items-center justify-between gap-3">
+          <span className="flex items-center gap-3 text-sm text-gray-100">
+            <ClipboardList size={20} className="text-emerald-400 shrink-0" />
+            Você ainda não respondeu a Pesquisa 2027. São poucos minutos, quase tudo de marcar, e vale +{XP.survey} XP.
+          </span>
+          <button className={btn.primary} onClick={() => onNavigate('pesquisa')}>Responder <ArrowRight size={13} /></button>
+        </div>
+      )}
+
+      <div className={`grid gap-4 mb-8 ${nextUp ? 'lg:grid-cols-2' : ''}`}>
+        {seasonXp !== null && (
+          <button type="button" onClick={() => onNavigate('temporada')} className="text-left cursor-pointer group" aria-label="Abrir a Temporada">
+            <LevelCard xp={seasonXp} compact />
+            <span className={`mt-2 inline-flex items-center gap-1 text-xs text-emerald-300 group-hover:underline ${mono}`}><Sparkles size={12} /> Ver ranking e conquistas</span>
+          </button>
+        )}
+        {nextUp && (
+          <div className={`${panel} p-5 flex items-center gap-4 border-l-4 border-l-amber-400`}>
+            <Hourglass size={28} className="text-amber-300 shrink-0" />
+            <div className="min-w-0">
+              <div className={`text-[11px] ${mono} uppercase text-gray-400`}>{nextUp.kind}</div>
+              <div className="text-2xl font-bold text-white">{countdownText(nextUp.when)}</div>
+              <div className="text-sm text-gray-300 truncate">{nextUp.title} · {fmtDate(nextUp.when.getTime(), true)}</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {games && games.total > 0 && (
+        <div className={`${panel} mb-8 p-6 flex flex-wrap items-center gap-6 bg-[linear-gradient(120deg,rgba(16,185,129,0.12),transparent_55%)]`}>
+          <div className="text-6xl md:text-7xl font-bold text-emerald-300 leading-none tabular-nums">{games.total}</div>
+          <div>
+            <div className="text-xl font-bold text-white">{games.total === 1 ? 'jogo feito' : 'jogos feitos'} pela LAJE</div>
+            <div className="text-sm text-gray-400">{games.projects} de projetos concluídos ou publicados · {games.jams} de game jams</div>
+          </div>
+          <Gamepad2 size={48} className="ml-auto text-emerald-500/40 hidden sm:block" aria-hidden="true" />
+        </div>
+      )}
 
       {!profile && (
         <div className="mb-8 p-4 border border-amber-500/40 bg-amber-500/10 text-sm text-amber-100 flex flex-wrap items-center justify-between gap-3">

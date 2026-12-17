@@ -4,7 +4,7 @@ import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, orderBy, wh
 import { db } from './lib/firebase';
 import { sendWelcomeEmail } from './lib/workspace';
 import { initAuth, googleSignIn, logout, getAccessToken } from './lib/auth';
-import { Terminal, LayoutDashboard, LogOut, Calendar as CalendarIcon, Moon, Sun, Settings, History, Gamepad2, HelpCircle, FileText, Home, UserRound, Trophy, BookOpen, Activity, Lightbulb, ClipboardList } from 'lucide-react';
+import { Terminal, LayoutDashboard, LogOut, Calendar as CalendarIcon, Moon, Sun, Settings, History, Gamepad2, HelpCircle, FileText, Home, UserRound, Trophy, BookOpen, Activity, Lightbulb, ClipboardList, Sparkles, Heart } from 'lucide-react';
 import Form from './components/Form';
 import Dashboard from './components/Dashboard';
 import CalendarTab from './components/CalendarTab';
@@ -24,13 +24,18 @@ import PublicShowcase from './components/PublicShowcase';
 import PlaytestFeedbackForm from './components/PlaytestFeedbackForm';
 import AttendanceCheckin from './components/AttendanceCheckin';
 import SurveyPage from './components/SurveyPage';
+import SeasonPage from './components/SeasonPage';
+import ThanksWall from './components/ThanksWall';
+import Retrospective from './components/Retrospective';
+import { touchProfile } from './lib/season';
+import { KonamiEasterEgg } from './components/Celebrations';
 import { loadMyProfile } from './lib/portal';
 import { toast } from 'react-hot-toast';
 
-export type TabType = 'home' | 'form' | 'pesquisa' | 'projects' | 'informal' | 'calendar' | 'jams' | 'resources' | 'portfolio' | 'doubts'
+export type TabType = 'home' | 'temporada' | 'mural' | 'retrospectiva' | 'form' | 'pesquisa' | 'projects' | 'informal' | 'calendar' | 'jams' | 'resources' | 'portfolio' | 'doubts'
   | 'health' | 'dashboard' | 'extension' | 'logs' | 'settings';
 export const ADMIN_TABS: TabType[] = ['health', 'dashboard', 'extension', 'logs', 'settings'];
-const VALID_TABS: TabType[] = ['home', 'form', 'pesquisa','projects', 'informal', 'calendar', 'jams', 'resources', 'portfolio', 'doubts', 'health', 'dashboard', 'extension', 'logs', 'settings'];
+const VALID_TABS: TabType[] = ['home', 'temporada', 'mural', 'retrospectiva', 'form', 'pesquisa','projects', 'informal', 'calendar', 'jams', 'resources', 'portfolio', 'doubts', 'health', 'dashboard', 'extension', 'logs', 'settings'];
 
 type NavItem = { id: TabType; label: string; short?: string; icon: typeof Home };
 const NAV_GROUPS: Array<{ title: string; adminOnly?: boolean; items: NavItem[] }> = [
@@ -38,6 +43,8 @@ const NAV_GROUPS: Array<{ title: string; adminOnly?: boolean; items: NavItem[] }
     title: 'Aplicações',
     items: [
       { id: 'home', label: 'Meu painel', icon: Home },
+      { id: 'temporada', label: 'Temporada', icon: Sparkles },
+      { id: 'mural', label: 'Mural de "valeu!"', short: 'Valeu!', icon: Heart },
       { id: 'form', label: 'Formulário RH', short: 'Formulário', icon: Terminal },
       { id: 'pesquisa', label: 'Pesquisa 2027', icon: ClipboardList },
       { id: 'projects', label: 'Projetos & Oportunidades', icon: Gamepad2 },
@@ -83,6 +90,11 @@ export default function App() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('home');
   const [specialRoute, setSpecialRoute] = useState(getSpecialRoute);
+
+  // Perfil público (nome e avatar) para o mural de "valeu!" e o ranking.
+  useEffect(() => {
+    if (user) touchProfile(user).catch(() => undefined);
+  }, [user]);
 
   useEffect(() => {
     const onHash = () => setSpecialRoute(getSpecialRoute());
@@ -383,9 +395,10 @@ export default function App() {
 
   return (
     <div className="h-screen w-full overflow-hidden grid grid-cols-1 md:grid-cols-[240px_1fr] grid-rows-[auto_1fr] bg-[var(--color-bg-dark)] text-[var(--color-ink)]">
+      <KonamiEasterEgg />
       <header className="col-span-full px-8 py-4 border-b border-[var(--color-ink-faint)] flex justify-between items-center bg-[rgba(12,12,14,0.8)] backdrop-blur-md z-[100]">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 flex items-center justify-center">
+          <div data-easter-egg className="w-9 h-9 flex items-center justify-center select-none">
             <img
               src="./laje.png"
               alt="Logo LAJE"
@@ -464,6 +477,9 @@ export default function App() {
           {activeTab === 'resources' && user && <ResourceLibrary user={user} isAdmin={isAdmin} />}
           {activeTab === 'health' && isAdmin && <ProjectHealth />}
           {activeTab === 'form' && <Form user={user} token={token || ''} />}
+          {activeTab === 'temporada' && user && <SeasonPage user={user} isAdmin={isAdmin} onNavigate={tab => handleTabChange(tab)} />}
+          {activeTab === 'mural' && user && <ThanksWall user={user} isAdmin={isAdmin} />}
+          {activeTab === 'retrospectiva' && user && <Retrospective user={user} onNavigate={tab => handleTabChange(tab)} />}
           {activeTab === 'pesquisa' && user && <SurveyPage user={user} isAdmin={isAdmin} />}
           {activeTab === 'projects' && (() => {
             const currentEmail = user?.email?.toLowerCase().trim() || '';

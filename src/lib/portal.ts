@@ -14,6 +14,8 @@ export interface MemberProfile {
   roleFocus: string;
   currentProjects: string;
   course: string;
+  /** Como foi digitado no Formulário RH. */
+  birthday: string;
 }
 
 export interface CalendarEvent {
@@ -55,6 +57,7 @@ export async function loadMyProfile(user: User): Promise<MemberProfile | null> {
           roleFocus: d.roleFocus || '',
           currentProjects: d.currentProjects || '',
           course: d.course || '',
+          birthday: d.birthday || '',
         };
       }
     } catch {

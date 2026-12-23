@@ -107,12 +107,19 @@ export const teamNames = (teamMembers?: string, leader?: string) => {
     });
 };
 
-/** A pessoa faz parte do projeto? Confere conta (uid) e, para projetos antigos, o nome. */
+/**
+ * A pessoa faz parte da equipe do projeto? Vale o nome na equipe ou na liderança.
+ * A conta (uid) sozinha não basta: cadastros antigos feitos pela diretoria ficaram com o uid de quem
+ * cadastrou, então ela só confirma quem aparece com nome parecido ("Ana" e "Ana Souza").
+ * Ser a diretoria responsável pelo projeto não coloca ninguém na equipe.
+ */
 export function isInProject(project: ProjectItem, user: User, profileName?: string) {
-  if (project.leaderUid === user.uid || project.responsibleDirectorUid === user.uid) return true;
-  if (project.teamMemberUids?.includes(user.uid)) return true;
   const names = teamNames(project.teamMembers, project.leader).map(norm);
-  return [profileName, user.displayName].filter(Boolean).some(n => names.includes(norm(n)));
+  const mine = [profileName, user.displayName].map(n => norm(n)).filter(Boolean);
+  if (mine.some(n => names.includes(n))) return true;
+  if (project.leaderUid !== user.uid && !project.teamMemberUids?.includes(user.uid)) return false;
+  const first = (n: string) => n.split(/\s+/)[0];
+  return !names.length || names.some(n => mine.some(m => first(m) === first(n)));
 }
 
 export const daysSince = (value?: string | number) => {

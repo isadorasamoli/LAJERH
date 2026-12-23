@@ -82,6 +82,28 @@ export async function loadOpenings(): Promise<OpeningItem[]> {
   return snap.docs.map(d => ({ id: d.id, ...(d.data() as OpeningItem) }));
 }
 
+/** Vaga de projeto ou tarefa do mural ainda aberta, no formato usado em Novidades e no painel. */
+export interface Opportunity {
+  id: string; kind: 'vaga' | 'tarefa'; title: string; project: string; description: string; beginners: boolean; detail: string; createdAt: number;
+}
+
+/** Só o que ainda está aberto, do mais novo para o mais antigo. Tarefas do quadro interno dos projetos ficam de fora. */
+export function openOpportunities(openings: OpeningItem[], tasks: TaskItem[]): Opportunity[] {
+  return [
+    ...openings.filter(o => o.status === 'aberta').map((o): Opportunity => ({
+      id: `vaga-${o.id}`, kind: 'vaga', title: o.role, project: o.projectName, description: o.description || '', beginners: !!o.acceptsBeginners,
+      detail: o.estimatedTime ? `Tempo: ${o.estimatedTime}` : '', createdAt: Number(o.openedAt) || 0,
+    })),
+    ...tasks.filter(t => t.status === 'aberta' && !t.boardStatus).map((t): Opportunity => ({
+      id: `tarefa-${t.id}`, kind: 'tarefa', title: t.title, project: t.projectName, description: t.deliverySpecs || '', beginners: !!t.beginnerFriendly,
+      detail: t.deadline ? `Prazo: ${fmtDate(t.deadline) || t.deadline}` : '', createdAt: Number(t.createdAt) || 0,
+    })),
+  ].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Abre Projetos & Oportunidades direto na lista de vagas ou no mural de tarefas. */
+export const openProjectsAt = (kind: Opportunity['kind']) => sessionStorage.setItem('laje_open_subtab', kind === 'vaga' ? 'vagas' : 'mural');
+
 /** Propostas de jogo da pessoa logada (a regra só deixa ler as próprias). */
 export async function loadMyProposals(user: User): Promise<ProposalItem[]> {
   if (!user.email) return [];

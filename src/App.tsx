@@ -482,7 +482,7 @@ export default function App() {
           {activeTab === 'health' && isAdmin && <ProjectHealth />}
           {activeTab === 'form' && <Form user={user} token={token || ''} />}
           {activeTab === 'temporada' && user && <SeasonPage user={user} isAdmin={isAdmin} onNavigate={tab => handleTabChange(tab)} />}
-          {activeTab === 'novidades' && user && <PortalNews user={user} isAdmin={isAdmin} />}
+          {activeTab === 'novidades' && user && <PortalNews user={user} isAdmin={isAdmin} onNavigate={tab => handleTabChange(tab)} />}
           {activeTab === 'psel' && user && <RhSelection user={user} isAdmin={isAdmin} />}
           {activeTab === 'mural' && user && <ThanksWall user={user} isAdmin={isAdmin} />}
           {activeTab === 'retrospectiva' && user && <Retrospective user={user} onNavigate={tab => handleTabChange(tab)} />}

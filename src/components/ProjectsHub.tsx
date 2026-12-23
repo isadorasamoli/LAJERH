@@ -86,7 +86,12 @@ export default function ProjectsHub({
   // O cargo do formulário não libera nada: o próprio membro o preenche.
   const canEditGames = isAdmin || isSuperAdminEmail || Boolean(propIsRH);
 
-  const [activeSubTab, setActiveSubTab] = useState<'projetos' | 'vagas' | 'mural' | 'proposta'>('projetos');
+  const [activeSubTab, setActiveSubTab] = useState<'projetos' | 'vagas' | 'mural' | 'proposta'>(() => {
+    // Vindo de Novidades do portal: abre direto nas vagas ou no mural.
+    const wanted = sessionStorage.getItem('laje_open_subtab');
+    return wanted === 'vagas' || wanted === 'mural' ? wanted : 'projetos';
+  });
+  useEffect(() => sessionStorage.removeItem('laje_open_subtab'), []);
   const [loading, setLoading] = useState(true);
 
   const [projects, setProjects] = useState<ProjectItem[]>([]);

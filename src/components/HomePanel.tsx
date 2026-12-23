@@ -5,7 +5,7 @@ import type { TabType } from '../App';
 import type { OpeningItem, ProjectItem, ProposalItem, TaskItem } from '../lib/projects';
 import {
   CalendarEvent, MemberProfile, daysSince, fmtDate, isDone, isInProject, isMine,
-  loadEvents, loadMyProfile, loadMyProposals, loadOpenings, loadProjects, loadTasks, norm,
+  loadEvents, loadMyProfile, loadMyProposals, loadOpenings, loadProjects, loadTasks, norm, openOpportunities,
 } from '../lib/portal';
 import { Empty, Loading, PageHeader, SectionTitle, Stat, btn, chip, chipColor, mono, panel } from './PortalUI';
 import { Jam, loadJams } from '../lib/jams';
@@ -96,6 +96,15 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
   const muralOpen = tasks.filter(t => t.status === 'aberta' && !t.boardStatus);
   const muralForMe = muralOpen.filter(t => matchesArea(`${t.area} ${t.title} ${t.deliverySpecs}`, profile));
 
+  // Vagas e tarefas abertas nos últimos 7 dias, o mesmo prazo do aviso de novidade do portal.
+  const fresh = openOpportunities(openings, tasks).filter(o => Date.now() - o.createdAt < 7 * 86_400_000);
+  const freshJobs = fresh.filter(o => o.kind === 'vaga').length;
+  const freshTasks = fresh.length - freshJobs;
+  const freshText = [
+    freshJobs ? `${freshJobs} ${freshJobs === 1 ? 'vaga nova' : 'vagas novas'}` : '',
+    freshTasks ? `${freshTasks} ${freshTasks === 1 ? 'tarefa nova' : 'tarefas novas'}` : '',
+  ].filter(Boolean).join(' e ');
+
   const leaderWarnings = myProjects
     .filter(p => p.leaderUid === user.uid || norm(p.leader) === norm(profile?.name || user.displayName))
     .flatMap(p => {
@@ -157,6 +166,17 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
             <span className="block text-xs text-gray-400">por {news.authorName} · {fmtDate(news.createdAt)}</span>
           </span>
           <ArrowRight size={14} className="ml-auto text-sky-300 shrink-0" aria-hidden="true" />
+        </button>
+      )}
+
+      {fresh.length > 0 && (
+        <button type="button" onClick={() => onNavigate('novidades')} className="w-full text-left mb-6 p-4 border border-amber-400/40 bg-amber-500/10 flex items-center gap-3 cursor-pointer hover:bg-amber-500/15">
+          <Briefcase size={20} className="text-amber-300 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 text-sm text-gray-100">
+            <b className="text-white">{freshText} nesta semana</b>
+            <span className="block text-xs text-gray-400 break-words">{fresh.slice(0, 3).map(o => `${o.title} (${o.project})`).join(', ')}{fresh.length > 3 ? ` e mais ${fresh.length - 3}` : ''}</span>
+          </span>
+          <ArrowRight size={14} className="ml-auto text-amber-300 shrink-0" aria-hidden="true" />
         </button>
       )}
 

@@ -303,15 +303,29 @@ service cloud.firestore {
     match /events/{eventId} {
       allow read: if isSignedIn(); // All authenticated users can view the calendar
       
-      allow create: if isAdmin()
+      // Qualquer membro cria eventos, sempre em nome próprio.
+      allow create: if isSignedIn()
         && isValidId(eventId)
+        && incoming().keys().hasOnly(['userId', 'authorName', 'title', 'description', 'duration', 'date', 'createdAt'])
         && incoming().userId == request.auth.uid
+        && incoming().authorName is string && incoming().authorName.size() <= 120
+        && incoming().authorName == request.auth.token.get('name', incoming().authorName)
         && isValidEvent(incoming());
 
-      allow update: if isAdmin()
-        && isValidEvent(incoming());
-        
-      allow delete: if isAdmin();
+      // Quem criou edita e apaga o próprio evento. Depois que a diretoria abre a lista de presença,
+      // só ela mexe, porque a duração do evento vira horas na declaração.
+      function isMyOpenEvent() {
+        return isSignedIn()
+          && existing().userId == request.auth.uid
+          && !exists(/databases/$(database)/documents/eventAttendanceCodes/$(eventId));
+      }
+
+      allow update: if isValidEvent(incoming()) && (isAdmin() || (
+        isMyOpenEvent()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'duration', 'date'])
+      ));
+
+      allow delete: if isAdmin() || isMyOpenEvent();
     }
 
     match /users/{userId} {
@@ -494,6 +508,78 @@ service cloud.firestore {
       allow update: if false;
       // Diretoria pode apagar um bônus errado, menos um que foi dado para ela mesma.
       allow delete: if isAdmin() && resource.data.toUid != request.auth.uid;
+    }
+
+    // Processo seletivo do RH. As notas e a etapa ficam fora da inscrição: quem se candidata não lê.
+    match /rhSelection/{pselId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin()
+        && incoming().keys().hasOnly(['open', 'deadlineAt'])
+        && incoming().open is bool && incoming().deadlineAt is number;
+    }
+
+    function pselIsOpen(pselId) {
+      let config = get(/databases/$(database)/documents/rhSelection/$(pselId)).data;
+      return config.open == true && request.time.toMillis() <= config.deadlineAt;
+    }
+    function isValidApplication(data) {
+      return data.keys().hasOnly(['pselId', 'uid', 'email', 'name', 'contact', 'memberSince', 'hours', 'areas', 'experiences',
+          'motivation', 'caseLate', 'caseConflict', 'extra', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && data.email == myEmailLower()
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.contact is string && data.contact.size() > 0 && data.contact.size() <= 120
+        && data.memberSince is string && data.memberSince.size() <= 60
+        && data.hours is string && data.hours.size() <= 60
+        && data.areas is list && data.areas.size() > 0 && data.areas.size() <= 20
+        && data.experiences is list && data.experiences.size() > 0 && data.experiences.size() <= 20
+        && data.motivation is string && data.motivation.size() > 0 && data.motivation.size() <= 1000
+        && data.caseLate is string && data.caseLate.size() > 0 && data.caseLate.size() <= 1000
+        && data.caseConflict is string && data.caseConflict.size() > 0 && data.caseConflict.size() <= 1000
+        && data.extra is string && data.extra.size() <= 1000
+        && data.createdAt is number && data.updatedAt is number;
+    }
+    match /rhApplications/{applicationId} {
+      // Pelo id, para a pessoa poder conferir que ainda não se inscreveu.
+      allow read: if isAdmin() || (isSignedIn() && applicationId.matches('^[a-zA-Z0-9-]+_' + request.auth.uid + '$'));
+      allow create, update: if isSignedIn()
+        && applicationId == incoming().pselId + '_' + request.auth.uid
+        && isValidApplication(incoming())
+        && pselIsOpen(incoming().pselId);
+      allow delete: if isSignedIn() && existing().uid == request.auth.uid && pselIsOpen(existing().pselId);
+    }
+
+    // Ninguém avalia nem muda a etapa da própria inscrição.
+    function isOthersApplication(applicationId) {
+      return get(/databases/$(database)/documents/rhApplications/$(applicationId)).data.uid != request.auth.uid;
+    }
+    match /rhReviews/{reviewId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && incoming().keys().hasOnly(['applicationId', 'reviewerUid', 'reviewerName', 'scores', 'notes', 'updatedAt'])
+        && incoming().reviewerUid == request.auth.uid
+        && reviewId == incoming().applicationId + '_' + request.auth.uid
+        && isOthersApplication(incoming().applicationId)
+        && incoming().reviewerName is string && incoming().reviewerName.size() <= 120
+        && incoming().scores.keys().hasOnly(['motivation', 'empathy', 'communication', 'organization', 'ethics'])
+        && incoming().scores.motivation in [1, 2, 3, 4, 5]
+        && incoming().scores.empathy in [1, 2, 3, 4, 5]
+        && incoming().scores.communication in [1, 2, 3, 4, 5]
+        && incoming().scores.organization in [1, 2, 3, 4, 5]
+        && incoming().scores.ethics in [1, 2, 3, 4, 5]
+        && incoming().notes is string && incoming().notes.size() <= 2000
+        && incoming().updatedAt is number;
+      allow delete: if isAdmin() && existing().reviewerUid == request.auth.uid;
+    }
+    match /rhStages/{applicationId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && isOthersApplication(applicationId)
+        && incoming().keys().hasOnly(['stage', 'updatedBy', 'updatedAt'])
+        && incoming().stage in ['analise', 'entrevista', 'aprovado', 'espera', 'nao']
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt is number;
+      allow delete: if false;
     }
 
     // Novidades do portal: post público de cada atualização. Diretoria publica em nome próprio.

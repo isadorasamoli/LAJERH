@@ -15,6 +15,7 @@ import { sendEventNotification } from '../lib/workspace';
 import { QrCode } from 'lucide-react';
 import AttendanceQrModal from './AttendanceQrModal';
 import { loadPublicBirthdays, syncPublicBirthdays } from '../lib/birthdays';
+import { profileName } from '../lib/season';
 
 interface CalendarProps {
   isAdmin: boolean;
@@ -67,6 +68,10 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
   const [searchQuery, setSearchQuery] = useState('');
 
   const auth = getAuth();
+
+  // Todo membro cria eventos e mexe nos que criou; a diretoria mexe em todos.
+  const editingEvent = editingEventId ? events.find(e => e.id === editingEventId) : null;
+  const canEdit = canManage || !editingEventId || (!!editingEvent?.userId && editingEvent.userId === auth.currentUser?.uid);
 
   const fetchEvents = async () => {
     try {
@@ -123,7 +128,6 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
   const handleNextMonth = () => setCurrentDate(addMonths(currentDate, 1));
 
   const handleDayClick = (day: Date) => {
-    if (!isAdmin) return;
     setSelectedDate(day);
     setEditingEventId(null);
     setFormData({ title: '', description: '', duration: '1 hora', time: '14:00' });
@@ -152,6 +156,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
   };
 
   const sendEventEmail = async (eventData: any, type: 'create' | 'update' | 'delete') => {
+    if (!canManage) return; // Só a diretoria lê os e-mails dos membros.
     try {
       const responseSnap = await getDocs(collection(db, 'responses'));
       const emails = responseSnap.docs
@@ -171,14 +176,15 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
     try {
       const eventRecord = events.find(e => e.id === eventToDelete);
       await deleteDoc(doc(db, 'events', eventToDelete));
+      setIsModalOpen(false);
       toast.success('Evento excluído com sucesso');
       if (eventRecord) {
         await sendEventEmail(eventRecord, 'delete');
       }
       fetchEvents();
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, 'events');
-      toast.error('Erro ao excluir evento');
+      console.error('Falha ao excluir evento', error);
+      toast.error(canManage ? 'Erro ao excluir evento' : 'Não consegui excluir. Se o evento já tem lista de presença, peça para a diretoria.');
     } finally {
       setDeleteConfirmOpen(false);
       setEventToDelete(null);
@@ -209,6 +215,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
         const newEvent = {
           ...eventData,
           userId: auth.currentUser?.uid || '',
+          authorName: auth.currentUser ? profileName(auth.currentUser) : 'Membro',
           createdAt: Date.now()
         };
         await addDoc(collection(db, 'events'), newEvent);
@@ -220,8 +227,8 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
       setFormData({ title: '', description: '', duration: '1 hora', time: '14:00' });
       fetchEvents();
     } catch (error) {
-      handleFirestoreError(error, editingEventId ? OperationType.UPDATE : OperationType.CREATE, 'events');
-      toast.error('Erro ao salvar evento');
+      console.error('Falha ao salvar evento', error);
+      toast.error(editingEventId && !canManage ? 'Não consegui salvar. Se o evento já tem lista de presença, peça para a diretoria.' : 'Erro ao salvar evento');
     } finally {
       setIsSubmitting(false);
     }
@@ -335,15 +342,18 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
       <div className="bg-[rgba(255,255,255,0.02)] border border-[var(--color-ink-faint)] p-6">
         
         {/* Header */}
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
           <h2 className="font-['Syne'] uppercase text-[1.8rem] font-bold text-[var(--color-ink)] tracking-[-0.04em]">
             {format(currentDate, 'MMMM yyyy', { locale: ptBR })}
           </h2>
           <div className="flex gap-2">
-            <button onClick={handlePrevMonth} className="bg-[var(--color-ink-faint)] border-none p-2 cursor-pointer text-[var(--color-ink)] hover:bg-[rgba(255,255,255,0.1)] transition-colors">
+            <button onClick={() => handleDayClick(new Date())} className="bg-[var(--color-accent)] border-none px-3 py-2 cursor-pointer text-[var(--color-bg-dark)] text-sm font-bold flex items-center gap-1.5 hover:opacity-90 transition-opacity">
+              <Plus size={16} /> Novo evento
+            </button>
+            <button aria-label="Mês anterior" onClick={handlePrevMonth} className="bg-[var(--color-ink-faint)] border-none p-2 cursor-pointer text-[var(--color-ink)] hover:bg-[rgba(255,255,255,0.1)] transition-colors">
               <ChevronLeft size={20} />
             </button>
-            <button onClick={handleNextMonth} className="bg-[var(--color-ink-faint)] border-none p-2 cursor-pointer text-[var(--color-ink)] hover:bg-[rgba(255,255,255,0.1)] transition-colors">
+            <button aria-label="Próximo mês" onClick={handleNextMonth} className="bg-[var(--color-ink-faint)] border-none p-2 cursor-pointer text-[var(--color-ink)] hover:bg-[rgba(255,255,255,0.1)] transition-colors">
               <ChevronRight size={20} />
             </button>
           </div>
@@ -403,11 +413,9 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
                     {format(day, 'd')}
                   </span>
                   
-                  {isAdmin && (
-                    <button className="absolute top-2 right-2 opacity-0 group-hover:opacity-50 cursor-pointer bg-transparent border-none text-[var(--color-ink)] transition-opacity">
-                      <Plus size={14} />
-                    </button>
-                  )}
+                  <button aria-label={`Novo evento em ${format(day, 'dd/MM')}`} className="absolute top-2 right-2 opacity-0 group-hover:opacity-50 cursor-pointer bg-transparent border-none text-[var(--color-ink)] transition-opacity">
+                    <Plus size={14} />
+                  </button>
                   
                   <div className="flex-1 overflow-y-auto space-y-1 scrollbar-none w-full">
                     {/* Birthdays first */}
@@ -480,7 +488,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setIsModalOpen(false)}>
           <div className="bg-[var(--color-bg-dark)] border border-[var(--color-ink-faint)] w-full max-w-md shadow-2xl p-8" onClick={e => e.stopPropagation()}>
-            {!canManage ? (
+            {!canEdit ? (
               <div>
                  <h3 className="text-lg font-bold text-[var(--color-ink)] font-['Syne'] uppercase flex items-center gap-2 mb-6">
                     <CalendarIcon className="text-[var(--color-accent)]" size={20} />
@@ -505,6 +513,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
                        <h4 className="text-[0.65rem] font-bold uppercase text-[var(--color-ink-muted)] font-['Space_Mono'] mb-1">Descrição</h4>
                        <p className="text-[var(--color-ink)] whitespace-pre-wrap leading-relaxed">{formData.description}</p>
                     </div>
+                    {editingEvent?.authorName && <p className="text-xs text-[var(--color-ink-muted)]">Criado por {editingEvent.authorName}</p>}
                  </div>
                  <button onClick={() => setIsModalOpen(false)} className="mt-8 w-full px-4 py-3 bg-[var(--color-ink-faint)] hover:bg-[rgba(255,255,255,0.1)] text-[var(--color-ink)] font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer border-none font-['Space_Mono']">
                     Fechar
@@ -520,6 +529,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
               <div className="flex items-center gap-2">
                 {editingEventId && (
                   <>
+                    {canManage && <>
                     <button
                       type="button"
                       onClick={() => {
@@ -548,6 +558,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
                       <QrCode size={13} />
                       Presença
                     </button>
+                    </>}
                     <button
                       onClick={(e) => handleDeleteRequest(e, editingEventId)}
                       className="text-[var(--color-ink-muted)] hover:text-red-400 transition-colors bg-transparent border-none cursor-pointer"
@@ -564,7 +575,9 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
             </div>
             
             <p className="text-sm text-[var(--color-ink-muted)] mb-6 font-['Space_Mono']">
-              Criando evento para <strong className="text-[var(--color-accent)]">{format(selectedDate, 'dd/MM/yyyy')}</strong>
+              {editingEventId
+                ? (editingEvent?.authorName ? `Criado por ${editingEvent.authorName}` : 'Altere o que precisar e salve.')
+                : 'O evento aparece no calendário de todos os membros.'}
             </p>
             <form onSubmit={handleCreateEvent} className="space-y-4">
               <div>
@@ -572,6 +585,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
                 <input 
                   required 
                   autoFocus
+                  maxLength={255}
                   value={formData.title} 
                   onChange={e => setFormData({...formData, title: e.target.value})}
                   placeholder="Ex: Reunião Geral"
@@ -579,6 +593,18 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
                 />
               </div>
               
+              <div>
+                <label htmlFor="event-date" className="text-xs font-semibold uppercase text-[var(--color-ink-muted)] mb-1 block">Data</label>
+                <input
+                  id="event-date"
+                  required
+                  type="date"
+                  value={format(selectedDate, 'yyyy-MM-dd')}
+                  onChange={e => { if (e.target.value) setSelectedDate(parseISO(e.target.value)); }}
+                  className="w-full bg-transparent border border-[var(--color-ink-faint)] focus:border-[var(--color-accent)] text-[var(--color-ink)] p-2.5 outline-none transition-all [color-scheme:dark]"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-semibold uppercase text-[var(--color-ink-muted)] mb-1 block">Horário</label>
@@ -594,6 +620,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
                   <label className="text-xs font-semibold uppercase text-[var(--color-ink-muted)] mb-1 block">Duração</label>
                   <input 
                     required 
+                    maxLength={100}
                     value={formData.duration} 
                     onChange={e => setFormData({...formData, duration: e.target.value})}
                     placeholder="Ex: 2 horas"
@@ -606,6 +633,7 @@ export default function CalendarTab({ isAdmin, isRH = false, token }: CalendarPr
                 <label className="text-xs font-semibold uppercase text-[var(--color-ink-muted)] mb-1 block">Descrição</label>
                 <textarea 
                   required 
+                  maxLength={2000}
                   rows={3}
                   value={formData.description} 
                   onChange={e => setFormData({...formData, description: e.target.value})}

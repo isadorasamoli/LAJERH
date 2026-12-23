@@ -12,6 +12,7 @@ import { Jam, loadJams } from '../lib/jams';
 import { dayMonth } from '../lib/birthdays';
 import { loadMySurvey } from '../lib/survey';
 import { PortalUpdate, XP, countGames, loadMySeason, loadUpdates, xpFor } from '../lib/season';
+import { isOpen, loadConfig, loadMyApplication } from '../lib/rhSelection';
 import { LevelCard } from './SeasonPage';
 import { Confetti } from './Celebrations';
 
@@ -55,6 +56,8 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
   const [seasonXp, setSeasonXp] = useState<number | null>(null);
   const [games, setGames] = useState<{ total: number; projects: number; jams: number } | null>(null);
   const [news, setNews] = useState<PortalUpdate | null>(null);
+  /** Prazo das inscrições do RH, se estiverem abertas e a pessoa ainda não se inscreveu. */
+  const [rhDeadline, setRhDeadline] = useState(0);
 
   useEffect(() => {
     Promise.allSettled([loadMyProfile(user), loadProjects(), loadTasks(), loadOpenings(), loadEvents(), loadMyProposals(user)]).then(([p, pr, t, o, e, pp]) => {
@@ -72,6 +75,7 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
     // Mostra a novidade mais recente por 7 dias.
     loadUpdates().then(list => setNews(list.find(u => Date.now() - u.createdAt < 7 * 86_400_000) || null)).catch(() => undefined);
     loadMySurvey(user).then(r => setSurveyDone(!!r)).catch(() => undefined);
+    loadConfig().then(async c => { if (isOpen(c) && !(await loadMyApplication(user))) setRhDeadline(c.deadlineAt); }).catch(() => undefined);
   }, [user]);
 
   const openProject = (projectId?: string) => {
@@ -136,6 +140,13 @@ export default function HomePanel({ user, isAdmin, onNavigate }: { user: User; i
             </div>
           </div>
         </>
+      )}
+
+      {rhDeadline > 0 && (
+        <div className="mb-6 p-4 border border-purple-400/40 bg-purple-500/10 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm text-gray-100"><b className="text-white">O RH está com inscrições abertas!</b> Participe do processo seletivo até {fmtDate(rhDeadline)}.</span>
+          <button className={btn.primary} onClick={() => onNavigate('psel')}>Quero participar <ArrowRight size={13} /></button>
+        </div>
       )}
 
       {news && (

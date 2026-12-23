@@ -171,19 +171,23 @@ export async function loadActiveMemberEmails(): Promise<string[]> {
 export const choiceText = (r: SurveyAnswers, key: ChoiceKey) =>
   r.choices[key].map(o => (o === OTHER && r.others[key] ? `${OTHER}: ${r.others[key]}` : o)).join(', ');
 /** Planilha com separador ";" e BOM, para o Excel em português abrir direto. */
-export function surveyCsv(rows: SurveyResponse[]) {
+export function toCsv(lines: string[][]) {
   const cell = (value: string) => {
     // Texto que começa com estes sinais seria executado como fórmula pela planilha.
     const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
     return `"${safe.replace(/"/g, '""')}"`;
   };
+  return `﻿${lines.map(line => line.map(cell).join(';')).join('\r\n')}`;
+}
+
+export function surveyCsv(rows: SurveyResponse[]) {
   const header = ['Nome', 'E-mail', 'Expectativas para 2027', 'Já estuda', 'Quer aprender', 'Áreas em que pode ajudar', 'Interesse em pesquisa', 'Justificativa (pesquisa)', 'Participou de evento', 'Quais eventos', 'Por que não participou', 'O que fez além dos eventos', 'Tempo em 2027', 'Sugestões', 'Respondido em'];
   const body = rows.map(r => [
     r.name, r.email, choiceText(r, 'expectations'), choiceText(r, 'currentTopics'), choiceText(r, 'learnTopics'), choiceText(r, 'helpAreas'),
     r.researchInterest, choiceText(r, 'researchReason'), r.attendedEvent, choiceText(r, 'events'), choiceText(r, 'noEventReason'),
     choiceText(r, 'activities'), r.hours2027, r.suggestions, new Date(r.updatedAt).toLocaleString('pt-BR'),
   ]);
-  return `﻿${[header, ...body].map(line => line.map(cell).join(';')).join('\r\n')}`;
+  return toCsv([header, ...body]);
 }
 
 /** O Gmail recusa links muito longos, então os destinatários vão em lotes. */

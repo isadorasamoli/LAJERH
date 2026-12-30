@@ -1,1 +1,6 @@
-{ "version": "0.0.1", "configurations": [ { "name": "teste-pesquisa", "runtimeExecutable": "powershell", "runtimeArgs": ["-NoProfile", "-File", "C:\\Users\\isado\\AppData\\Local\\Temp\\claude\\s\\170887148536\\scratchpad\\harness\\run.ps1"], "port": 3055 } ] }
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "laje-rh", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 }
+  ]
+}

@@ -13,6 +13,7 @@ import { assigneeOptions } from '../lib/assignees';
 import { norm } from '../lib/portal';
 import { loadProfiles } from '../lib/season';
 import ProjectRolesPanel from './ProjectRolesPanel';
+import AddTeamMember from './AddTeamMember';
 import { parseGdd, ParsedGdd } from '../lib/gddParser';
 import { loadProjectCover, removeProjectCover, resizeCoverImage, saveProjectCover } from '../lib/projectCover';
 import { isInShowcase, publishToShowcase, removeFromShowcase } from '../lib/showcase';
@@ -910,6 +911,8 @@ export default function ProjectWorkspace({
                   {member.roles.length ? member.roles.map(role => <span key={role} className="lp-chip">{role}</span>) : <span className="lp-chip">Equipe do projeto</span>}
                 </div></div></article>
               ))}</div> : <div className="lp-empty"><span>Nenhum membro cadastrado na equipe deste projeto.</span></div>}
+              {canEditProject && <AddTeamMember team={teamMembers.map(m => m.name)} profileNames={profiles.map(p => p.name)}
+                onAdd={entry => persistProject({ teamMembers: [(project.teamMembers || project.leader || '').trim(), entry].filter(Boolean).join(', ') })} />}
 
               <div className="lp-h lp-links-heading">
                 <div><h3>Créditos do jogo</h3><p>Montados sozinhos a partir da equipe e das tarefas entregues, inclusive as do mural. Copie e cole nos créditos do jogo.</p></div>
